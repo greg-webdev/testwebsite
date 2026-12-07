@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script src="captcha.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Studio</title>
@@ -1161,7 +1162,8 @@
             if (!safeHtml) {
                 const css = files['style.css'] || files[fileKeys.find(k => k.endsWith('.css'))] || "";
                 const js = !isStreaming ? (files['script.js'] || files[fileKeys.find(k => k.endsWith('.js'))] || "") : "";
-                return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + css + endStyleTag + '</head><body><script>' + js + endScriptTag + '</body></html>';
+                return '<!DOCTYPE html><html><head>
+<script src="captcha.js"></script><meta charset="utf-8"><style>' + css + endStyleTag + '</head><body><script>' + js + endScriptTag + '</body></html>';
             }
 
             safeHtml = safeHtml.replace(/<link\s+[^>]*href=["']([^"']+\.css)["'][^>]*>/gi, (tag, href) => {

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="h-full">
 <head>
+<script src="../captcha.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Virtual File System Drive</title>
@@ -334,7 +335,8 @@
                 }
 
                 const defaultContent = filename.endsWith('.html') ? 
-                    '<!DOCTYPE html>\n<html>\n<head>\n    <title>New Page</title>\n</head>\n<body>\n    <h1>Hello from VFS Drive</h1>\n</body>\n</html>' : 
+                    '<!DOCTYPE html>\n<html>\n<head>
+<script src="../captcha.js"></script>\n    <title>New Page</title>\n</head>\n<body>\n    <h1>Hello from VFS Drive</h1>\n</body>\n</html>' : 
                     '// New file: ' + filename;
 
                 this.storeFileRecord(filename, defaultContent, filename.endsWith('.html') ? 'text/html' : 'text/plain', defaultContent.length);
@@ -494,10 +496,14 @@
                 `<\/script>`;
 
                 let injectedContent = htmlContent;
-                if (injectedContent.includes('<head>')) {
-                    injectedContent = injectedContent.replace('<head>', '<head>' + interceptionScript);
+                if (injectedContent.includes('<head>
+<script src="../captcha.js"></script>')) {
+                    injectedContent = injectedContent.replace('<head>
+<script src="../captcha.js"></script>', '<head>
+<script src="../captcha.js"></script>' + interceptionScript);
                 } else if (injectedContent.includes('<html>')) {
-                    injectedContent = injectedContent.replace('<html>', '<html><head>' + interceptionScript + '</head>');
+                    injectedContent = injectedContent.replace('<html>', '<html><head>
+<script src="../captcha.js"></script>' + interceptionScript + '</head>');
                 } else {
                     injectedContent = interceptionScript + injectedContent;
                 }
