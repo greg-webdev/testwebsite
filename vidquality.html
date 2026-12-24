@@ -538,6 +538,43 @@
     width: 110px;
   }
 
+  .power-wrap {
+    position: relative;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .power-wrap input[type="range"] {
+    flex: 1;
+    min-width: 0;
+    transition: opacity 0.22s ease, transform 0.22s ease;
+  }
+
+  .power-wrap input[type="number"] {
+    width: 66px;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 2;
+    transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1), flex-grow 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .power-wrap.over-limit input[type="range"] {
+    position: absolute;
+    left: 0;
+    right: 0;
+    opacity: 0;
+    pointer-events: none;
+    transform: scaleX(0.6);
+  }
+
+  .power-wrap.over-limit input[type="number"] {
+    width: 100%;
+    flex-grow: 1;
+  }
+
   .ctx-actions {
     display: flex;
     align-items: center;
@@ -549,6 +586,227 @@
 
   .hidden {
     display: none !important;
+  }
+
+  /* Home / Projects Overlay */
+  .home-overlay {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    z-index: 2000;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .home-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .home-title {
+    color: var(--text-bright);
+    font-size: 12px;
+    letter-spacing: 0.03em;
+  }
+
+  .home-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 16px;
+  }
+
+  .projects-grid {
+    max-width: 980px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px;
+  }
+
+  .project-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.12s;
+  }
+
+  .project-card:hover {
+    border-color: var(--clip-border);
+  }
+
+  .project-card.active {
+    border-color: var(--text-bright);
+  }
+
+  .project-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .project-name {
+    color: var(--text-bright);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+
+  .project-name-input {
+    flex: 1;
+    min-width: 0;
+    background: var(--bg);
+    color: var(--text-bright);
+    border: 1px solid var(--text-dim);
+    border-radius: 2px;
+    padding: 2px 5px;
+    font-family: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+
+  .project-badge {
+    font-size: 9px;
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 1px 4px;
+    flex-shrink: 0;
+  }
+
+  .project-meta {
+    color: var(--text-dim);
+    font-size: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .project-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+    margin-top: 2px;
+  }
+
+  .project-actions button.danger {
+    color: #d06666;
+  }
+
+  .project-actions button.danger:hover {
+    color: #ff8080;
+  }
+
+  .project-confirm {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-top: 1px solid #6e3535;
+    padding-top: 8px;
+    font-size: 10px;
+    color: #d06666;
+  }
+
+  .home-empty {
+    max-width: 980px;
+    margin: 48px auto;
+    text-align: center;
+    color: var(--text-dim);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .share-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.58);
+    z-index: 2500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+
+  .share-box {
+    width: 100%;
+    max-width: 440px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .share-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--text-bright);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 6px;
+  }
+
+  .share-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .share-field label {
+    color: var(--text-dim);
+    font-size: 10px;
+  }
+
+  .share-field input {
+    width: 100%;
+    background: var(--bg);
+    color: var(--text-bright);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 6px 8px;
+    font-family: inherit;
+    font-size: 11px;
+    outline: none;
+  }
+
+  .share-field input:focus {
+    border-color: var(--text-dim);
+  }
+
+  .share-note {
+    color: var(--text-dim);
+    font-size: 10px;
+    line-height: 1.4;
+  }
+
+  .share-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
   }
 
   input[type="file"] {
@@ -576,11 +834,16 @@
 <div class="app">
   <div class="topbar">
     <div class="group">
+      <button id="homeBtn">home</button>
       <button id="openBtn">open</button>
+      <span class="status" id="projectNameLabel">untitled</span>
       <span class="status" id="fileInfo">no file</span>
       <input type="file" id="fileInput" accept="video/*">
+      <input type="file" id="importProjectInput" accept="application/json,.json">
     </div>
     <div class="group">
+      <span class="status" id="saveStatus"></span>
+      <button id="shareBtn">share</button>
       <button id="clearClipsBtn">clear timeline</button>
       <button id="lightBtn">light mode</button>
     </div>
@@ -592,7 +855,7 @@
     <div class="censor-overlay" id="censorOverlay"></div>
     <div class="upload-overlay hidden" id="uploadOverlay">
       <div class="upload-head">
-        <span>uploading...</span>
+        <span id="uploadLabel">uploading...</span>
         <span class="upload-pct" id="uploadPct">0%</span>
       </div>
       <div class="upload-bar">
@@ -631,6 +894,55 @@
 </div>
 
 <div class="ctx-menu" id="ctxMenu"></div>
+
+<div class="home-overlay" id="homeOverlay">
+  <div class="home-topbar">
+    <div class="group">
+      <span class="home-title">projects</span>
+      <span class="status" id="projectsCount">0 saved</span>
+    </div>
+    <div class="group">
+      <button id="newProjectBtn">+ new project</button>
+      <button id="importProjectBtn">import json</button>
+      <button id="deleteAllProjectsBtn">delete all</button>
+      <button id="closeHomeBtn">back</button>
+    </div>
+  </div>
+  <div class="home-body">
+    <div class="projects-grid" id="projectsGrid"></div>
+    <div class="home-empty hidden" id="homeEmpty">
+      <span>no saved projects yet</span>
+      <button id="emptyNewProjectBtn">+ create first project</button>
+    </div>
+  </div>
+</div>
+
+<div class="share-overlay hidden" id="shareOverlay">
+  <div class="share-box">
+    <div class="share-head">
+      <span>share link</span>
+      <button id="closeShareBtn">close</button>
+    </div>
+    <div class="share-field">
+      <label for="shareVideoUrl">video url (optional direct .mp4 / .webm link)</label>
+      <input type="text" id="shareVideoUrl" placeholder="https://example.com/video.mp4" />
+    </div>
+    <div class="share-field">
+      <label for="shareLinkOut">shareable link</label>
+      <input type="text" id="shareLinkOut" readonly />
+    </div>
+    <div class="share-note" id="shareStatus">local files can't be hosted inside html alone — paste a direct video url above so any device can watch it with your effects.</div>
+    <div class="share-foot">
+      <div class="group">
+        <button id="genShareBtn">generate</button>
+        <button id="shortenShareBtn">shorten</button>
+      </div>
+      <div class="group">
+        <button id="copyShareBtn" class="active">copy link</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <video id="srcVideo" playsinline preload="metadata" crossorigin="anonymous" style="display:none"></video>
 
@@ -709,14 +1021,37 @@
   const stage = document.getElementById('stage');
   const dropHint = document.getElementById('dropHint');
   const uploadOverlay = document.getElementById('uploadOverlay');
+  const uploadLabel = document.getElementById('uploadLabel');
   const uploadFill = document.getElementById('uploadFill');
   const uploadPct = document.getElementById('uploadPct');
   const fileInput = document.getElementById('fileInput');
+  const importProjectInput = document.getElementById('importProjectInput');
+  const homeBtn = document.getElementById('homeBtn');
   const openBtn = document.getElementById('openBtn');
+  const projectNameLabel = document.getElementById('projectNameLabel');
+  const saveStatus = document.getElementById('saveStatus');
+  const homeOverlay = document.getElementById('homeOverlay');
+  const projectsGrid = document.getElementById('projectsGrid');
+  const homeEmpty = document.getElementById('homeEmpty');
+  const projectsCount = document.getElementById('projectsCount');
+  const newProjectBtn = document.getElementById('newProjectBtn');
+  const emptyNewProjectBtn = document.getElementById('emptyNewProjectBtn');
+  const importProjectBtn = document.getElementById('importProjectBtn');
+  const deleteAllProjectsBtn = document.getElementById('deleteAllProjectsBtn');
+  const closeHomeBtn = document.getElementById('closeHomeBtn');
   const playBtn = document.getElementById('playBtn');
   const muteBtn = document.getElementById('muteBtn');
   const exportBtn = document.getElementById('exportBtn');
   const clearClipsBtn = document.getElementById('clearClipsBtn');
+  const shareBtn = document.getElementById('shareBtn');
+  const shareOverlay = document.getElementById('shareOverlay');
+  const closeShareBtn = document.getElementById('closeShareBtn');
+  const shareVideoUrl = document.getElementById('shareVideoUrl');
+  const shareLinkOut = document.getElementById('shareLinkOut');
+  const shareStatus = document.getElementById('shareStatus');
+  const genShareBtn = document.getElementById('genShareBtn');
+  const shortenShareBtn = document.getElementById('shortenShareBtn');
+  const copyShareBtn = document.getElementById('copyShareBtn');
   const lightBtn = document.getElementById('lightBtn');
   const flashOverlay = document.getElementById('flash-overlay');
   const fileInfo = document.getElementById('fileInfo');
@@ -1175,6 +1510,49 @@
     positionCtxMenu(x, y);
   }
 
+  function createPowerControl(eff, initialVal, onChange) {
+    const wrap = document.createElement('div');
+    wrap.className = 'power-wrap';
+
+    const rng = document.createElement('input');
+    rng.type = 'range';
+    rng.min = eff.min;
+    rng.max = eff.max;
+    rng.step = eff.step;
+
+    const num = document.createElement('input');
+    num.type = 'number';
+    num.step = 'any';
+    num.value = initialVal;
+
+    const updateUI = v => {
+      const over = v > eff.max;
+      wrap.classList.toggle('over-limit', over);
+      rng.value = Math.max(eff.min, Math.min(eff.max, v));
+    };
+
+    updateUI(initialVal);
+
+    rng.addEventListener('input', () => {
+      const v = Number(rng.value);
+      if (Number.isNaN(v)) return;
+      num.value = v;
+      updateUI(v);
+      onChange(v);
+    });
+
+    num.addEventListener('input', () => {
+      const v = Number(num.value);
+      if (Number.isNaN(v) || num.value === '') return;
+      const val = Math.max(eff.min, v);
+      updateUI(val);
+      onChange(val);
+    });
+
+    wrap.append(rng, num);
+    return { wrap, rng, num, updateUI };
+  }
+
   function openLaneDefaultMenu(x, y, eff) {
     ctxMenu.innerHTML = '';
     const title = document.createElement('div');
@@ -1186,31 +1564,26 @@
     row.className = 'ctx-row';
     const lbl = document.createElement('label');
     lbl.textContent = 'power';
-    const rng = document.createElement('input');
-    rng.type = 'range';
-    rng.min = eff.min; rng.max = eff.max; rng.step = eff.step; rng.value = defaults[eff.key];
-    const num = document.createElement('input');
-    num.type = 'number';
-    num.min = eff.min; num.max = eff.max; num.step = eff.step; num.value = defaults[eff.key];
 
-    const sync = v => {
-      const clamped = Math.max(eff.min, Math.min(eff.max, Number(v)));
-      defaults[eff.key] = clamped;
-      rng.value = clamped;
-      num.value = clamped;
-      laneValEls[eff.key].textContent = formatVal(eff, clamped);
+    const pCtrl = createPowerControl(eff, defaults[eff.key], val => {
+      defaults[eff.key] = val;
+      laneValEls[eff.key].textContent = formatVal(eff, val);
       renderFrame(true);
-    };
-    rng.addEventListener('input', () => sync(rng.value));
-    num.addEventListener('input', () => sync(num.value));
-    row.append(lbl, rng, num);
+    });
+
+    row.append(lbl, pCtrl.wrap);
     ctxMenu.appendChild(row);
 
     const acts = document.createElement('div');
     acts.className = 'ctx-actions';
     const resetBtn = document.createElement('button');
     resetBtn.textContent = 'reset';
-    resetBtn.addEventListener('click', () => { sync(eff.def); closeCtxMenu(); });
+    resetBtn.addEventListener('click', () => {
+      defaults[eff.key] = eff.def;
+      laneValEls[eff.key].textContent = formatVal(eff, eff.def);
+      renderFrame(true);
+      closeCtxMenu();
+    });
     acts.appendChild(resetBtn);
     ctxMenu.appendChild(acts);
 
@@ -1226,29 +1599,19 @@
     title.innerHTML = `<span>${eff.label}</span><span>#${clip.id}</span>`;
     ctxMenu.appendChild(title);
 
-    // Power slider + numeric
+    // Power slider + numeric (slides over slider when typed above limit)
     const pRow = document.createElement('div');
     pRow.className = 'ctx-row';
     const pLbl = document.createElement('label');
     pLbl.textContent = 'power';
-    const pRng = document.createElement('input');
-    pRng.type = 'range';
-    pRng.min = eff.min; pRng.max = eff.max; pRng.step = eff.step; pRng.value = clip.value;
-    const pNum = document.createElement('input');
-    pNum.type = 'number';
-    pNum.min = eff.min; pNum.max = eff.max; pNum.step = eff.step; pNum.value = clip.value;
-
-    const syncPower = v => {
-      const val = Math.max(eff.min, Math.min(eff.max, Number(v)));
+    const pCtrl = createPowerControl(eff, clip.value, val => {
       clip.value = val;
-      pRng.value = val;
-      pNum.value = val;
       renderClips();
       renderFrame(true);
-    };
-    pRng.addEventListener('input', () => syncPower(pRng.value));
-    pNum.addEventListener('input', () => syncPower(pNum.value));
-    pRow.append(pLbl, pRng, pNum);
+    });
+    const pRng = pCtrl.rng;
+    const pNum = pCtrl.num;
+    pRow.append(pLbl, pCtrl.wrap);
     ctxMenu.appendChild(pRow);
 
     // Sub-adjustments
@@ -1337,8 +1700,8 @@
       brNum.value = val;
       if (clip.key === 'bitrate') {
         clip.value = val;
-        pRng.value = val;
         pNum.value = val;
+        pCtrl.updateUI(val);
         renderClips();
       }
       renderFrame(true);
@@ -1743,9 +2106,9 @@
       workCanvas.height = sh;
     }
 
-    const sat = state.saturation.val;
-    const con = state.contrast.val;
-    const blr = state.blur.val;
+    const sat = Math.max(0, state.saturation.val);
+    const con = Math.max(0, state.contrast.val);
+    const blr = Math.max(0, Math.min(250, state.blur.val));
     const filterStr = (sat !== 100 || con !== 100 || blr > 0)
       ? `saturate(${sat}%) contrast(${con}%) blur(${blr}px)`
       : 'none';
@@ -1895,6 +2258,7 @@
     const totalMs = Math.max(1000, Math.min(15000, 1000 + (Math.sqrt(sizeMB) / Math.sqrt(30720)) * 14000));
     const start = performance.now();
 
+    uploadLabel.textContent = 'uploading...';
     uploadFill.style.width = '0%';
     uploadPct.textContent = '0%';
     uploadOverlay.classList.remove('hidden');
@@ -1930,6 +2294,14 @@
     }
     currentObjectUrl = URL.createObjectURL(file);
     sourceFileSize = file.size || 0;
+    currentVideoMeta = {
+      name: file.name,
+      size: sourceFileSize,
+      duration: duration || 0,
+      width: 0,
+      height: 0,
+      kbps: sourceKbps
+    };
     video.src = currentObjectUrl;
     lastRenderedVideoTime = -1;
     pendingSeekTime = null;
@@ -1969,8 +2341,17 @@
     }
     const brEff = EFFECT_MAP.bitrate;
     brEff.max = Math.max(4000, sourceKbps);
-    defaults.bitrate = sourceKbps;
-    if (laneValEls.bitrate) laneValEls.bitrate.textContent = formatVal(brEff, sourceKbps);
+    if (defaults.bitrate === brEff.def || defaults.bitrate === 1200) {
+      defaults.bitrate = sourceKbps;
+    }
+    if (laneValEls.bitrate) laneValEls.bitrate.textContent = formatVal(brEff, defaults.bitrate);
+    if (currentVideoMeta) {
+      currentVideoMeta.duration = duration;
+      currentVideoMeta.width = video.videoWidth || 640;
+      currentVideoMeta.height = sourceResH;
+      currentVideoMeta.kbps = sourceKbps;
+    }
+    saveCurrentProject(false);
 
     const size = getPreviewSize(video.videoWidth || 640, video.videoHeight || 360);
     outCanvas.width = size.w;
@@ -2073,6 +2454,13 @@
 
     const k = e.key.toLowerCase();
     const isPlain = !e.ctrlKey && !e.metaKey && !e.altKey;
+
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'h') {
+      e.preventDefault();
+      e.stopPropagation();
+      saveAndGoHome();
+      return;
+    }
 
     if (isPlain && e.code === 'Space') {
       e.preventDefault();
@@ -2188,9 +2576,681 @@
     }, 500);
   });
 
+  // --- Projects & Autosave (every 15s via localStorage) ---
+  const STORAGE_KEY = 'vidprocessor_projects_v1';
+  const ACTIVE_KEY = 'vidprocessor_active_id_v1';
+  let projects = [];
+  let currentProjectId = null;
+  let currentVideoMeta = null;
+  let saveFlashTimer = null;
+  let pendingDeleteId = null;
+  let pendingDeleteAll = false;
+  let renamingProjectId = null;
+
+  function genProjectId() {
+    return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function loadProjectsStore() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      projects = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(projects)) projects = [];
+    } catch {
+      projects = [];
+    }
+    try {
+      currentProjectId = localStorage.getItem(ACTIVE_KEY) || null;
+    } catch {
+      currentProjectId = null;
+    }
+  }
+
+  function persistProjectsStore() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
+      if (currentProjectId) localStorage.setItem(ACTIVE_KEY, currentProjectId);
+      else localStorage.removeItem(ACTIVE_KEY);
+    } catch {
+      flashSaveStatus('save failed');
+    }
+  }
+
+  function flashSaveStatus(msg = 'saved') {
+    if (!saveStatus) return;
+    saveStatus.textContent = msg;
+    if (saveFlashTimer) clearTimeout(saveFlashTimer);
+    saveFlashTimer = setTimeout(() => {
+      saveStatus.textContent = '';
+    }, 2200);
+  }
+
+  function getActiveProject() {
+    return projects.find(p => p.id === currentProjectId) || null;
+  }
+
+  function createProjectData(name = 'untitled') {
+    const now = Date.now();
+    const freshDefaults = {};
+    const freshOpts = {};
+    EFFECTS.forEach(e => {
+      freshDefaults[e.key] = e.def;
+      freshOpts[e.key] = {};
+      e.sub.forEach(s => { freshOpts[e.key][s.key] = s.def; });
+    });
+    return {
+      id: genProjectId(),
+      name,
+      createdAt: now,
+      updatedAt: now,
+      clips: [],
+      clipIdSeq: 1,
+      defaults: freshDefaults,
+      defaultOpts: freshOpts,
+      timelineZoom: 1,
+      scrollLeft: 0,
+      videoMeta: null
+    };
+  }
+
+  function resetEditorEmpty() {
+    currentProjectId = null;
+    clips = [];
+    clipIdSeq = 1;
+    selectedClipId = null;
+    currentVideoMeta = null;
+    if (currentObjectUrl) {
+      URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = null;
+    }
+    video.removeAttribute('src');
+    video.load();
+    duration = 0;
+    playBtn.disabled = true;
+    muteBtn.disabled = true;
+    exportBtn.disabled = true;
+    bgCanvas.classList.remove('active');
+    outCtx.clearRect(0, 0, outCanvas.width, outCanvas.height);
+    if (projectNameLabel) projectNameLabel.textContent = 'no project';
+    fileInfo.textContent = 'no file';
+    dropHint.textContent = 'drop video or click to load';
+    dropHint.classList.remove('hidden');
+    EFFECTS.forEach(e => {
+      defaults[e.key] = e.def;
+      if (laneValEls[e.key]) laneValEls[e.key].textContent = formatVal(e, e.def);
+    });
+    renderRuler();
+    renderClips();
+    updatePlayheads();
+  }
+
+  function saveCurrentProject(showIndicator = false) {
+    let proj = getActiveProject();
+    if (!proj) {
+      if (!homeOverlay.classList.contains('hidden')) return;
+      proj = createProjectData(currentVideoMeta ? currentVideoMeta.name.replace(/\.[^/.]+$/, '') : 'untitled');
+      projects.unshift(proj);
+      currentProjectId = proj.id;
+    }
+    proj.clips = JSON.parse(JSON.stringify(clips));
+    proj.clipIdSeq = clipIdSeq;
+    proj.defaults = JSON.parse(JSON.stringify(defaults));
+    proj.defaultOpts = JSON.parse(JSON.stringify(defaultOpts));
+    proj.timelineZoom = timelineZoom;
+    proj.scrollLeft = timelineScroll.scrollLeft || 0;
+    proj.videoMeta = currentVideoMeta ? { ...currentVideoMeta } : null;
+    proj.updatedAt = Date.now();
+    if (projectNameLabel) projectNameLabel.textContent = proj.name;
+    persistProjectsStore();
+    if (showIndicator) flashSaveStatus('saved');
+  }
+
+  function applyProjectToEditor(proj) {
+    if (!proj) return;
+    currentProjectId = proj.id;
+    clips = Array.isArray(proj.clips) ? JSON.parse(JSON.stringify(proj.clips)) : [];
+    clipIdSeq = Math.max(1, Number(proj.clipIdSeq) || (clips.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1));
+    selectedClipId = null;
+
+    EFFECTS.forEach(e => {
+      defaults[e.key] = (proj.defaults && typeof proj.defaults[e.key] === 'number') ? proj.defaults[e.key] : e.def;
+      defaultOpts[e.key] = {};
+      e.sub.forEach(s => {
+        defaultOpts[e.key][s.key] = (proj.defaultOpts && proj.defaultOpts[e.key] && proj.defaultOpts[e.key][s.key] !== undefined)
+          ? proj.defaultOpts[e.key][s.key]
+          : s.def;
+      });
+      if (laneValEls[e.key]) laneValEls[e.key].textContent = formatVal(e, defaults[e.key]);
+    });
+
+    currentVideoMeta = proj.videoMeta ? { ...proj.videoMeta } : null;
+    timelineZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(proj.timelineZoom) || 1));
+    targetZoom = timelineZoom;
+    updateTimelineZoom();
+    timelineScroll.scrollLeft = Math.max(0, Number(proj.scrollLeft) || 0);
+
+    if (projectNameLabel) projectNameLabel.textContent = proj.name || 'untitled';
+
+    // If no video element is loaded yet (or different file), guide user to re-drop
+    if (!video.src || (currentVideoMeta && fileInfo.textContent.indexOf(currentVideoMeta.name) === -1)) {
+      if (currentVideoMeta) {
+        fileInfo.textContent = `${currentVideoMeta.name} (offline)`;
+        dropHint.textContent = `drop "${currentVideoMeta.name}" to continue`;
+        dropHint.classList.remove('hidden');
+        if (currentVideoMeta.duration) duration = currentVideoMeta.duration;
+        if (currentVideoMeta.height) sourceResH = currentVideoMeta.height;
+        if (currentVideoMeta.kbps) sourceKbps = currentVideoMeta.kbps;
+      } else {
+        fileInfo.textContent = 'no file';
+        dropHint.textContent = 'drop video or click to load';
+        dropHint.classList.remove('hidden');
+      }
+    }
+
+    renderRuler();
+    renderClips();
+    updatePlayheads();
+    if (video.readyState >= 2) renderFrame(true);
+    persistProjectsStore();
+  }
+
+  function formatAgo(ts) {
+    if (!ts) return '';
+    const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diff < 10) return 'just now';
+    if (diff < 60) return diff + 's ago';
+    if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+    if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+    return new Date(ts).toLocaleDateString();
+  }
+
+  function exportProjectJson(proj) {
+    const slug = (proj.name || 'project').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'project';
+    const blob = new Blob([JSON.stringify(proj, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  function renderHomeMenu() {
+    projectsGrid.innerHTML = '';
+    const sorted = [...projects].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    projectsCount.textContent = `${sorted.length} saved`;
+    homeEmpty.classList.toggle('hidden', sorted.length > 0);
+    closeHomeBtn.classList.toggle('hidden', sorted.length === 0);
+    if (deleteAllProjectsBtn) {
+      deleteAllProjectsBtn.classList.toggle('hidden', sorted.length === 0);
+      deleteAllProjectsBtn.textContent = pendingDeleteAll ? 'confirm delete all?' : 'delete all';
+      deleteAllProjectsBtn.style.color = pendingDeleteAll ? '#ff7373' : '';
+    }
+
+    sorted.forEach(proj => {
+      const card = document.createElement('div');
+      card.className = 'project-card' + (proj.id === currentProjectId ? ' active' : '');
+
+      const head = document.createElement('div');
+      head.className = 'project-head';
+
+      if (renamingProjectId === proj.id) {
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'project-name-input';
+        inp.value = proj.name || 'untitled';
+        const commit = () => {
+          const next = inp.value.trim() || 'untitled';
+          proj.name = next;
+          proj.updatedAt = Date.now();
+          if (proj.id === currentProjectId && projectNameLabel) projectNameLabel.textContent = next;
+          renamingProjectId = null;
+          persistProjectsStore();
+          renderHomeMenu();
+        };
+        inp.addEventListener('keydown', ev => {
+          if (ev.key === 'Enter') commit();
+          if (ev.key === 'Escape') { renamingProjectId = null; renderHomeMenu(); }
+        });
+        inp.addEventListener('blur', commit);
+        head.appendChild(inp);
+        setTimeout(() => { inp.focus(); inp.select(); }, 0);
+      } else {
+        const nameEl = document.createElement('div');
+        nameEl.className = 'project-name';
+        nameEl.textContent = proj.name || 'untitled';
+        nameEl.title = proj.name || 'untitled';
+        head.appendChild(nameEl);
+      }
+
+      if (proj.id === currentProjectId) {
+        const badge = document.createElement('span');
+        badge.className = 'project-badge';
+        badge.textContent = 'open';
+        head.appendChild(badge);
+      }
+      card.appendChild(head);
+
+      const meta = document.createElement('div');
+      meta.className = 'project-meta';
+      const clipCount = Array.isArray(proj.clips) ? proj.clips.length : 0;
+      const vidLine = proj.videoMeta && proj.videoMeta.name ? proj.videoMeta.name : 'no video linked';
+      meta.innerHTML = `<span>${vidLine}</span><span>${clipCount} clip${clipCount === 1 ? '' : 's'} · updated ${formatAgo(proj.updatedAt)}</span>`;
+      card.appendChild(meta);
+
+      if (pendingDeleteId === proj.id) {
+        const confirmRow = document.createElement('div');
+        confirmRow.className = 'project-confirm';
+        const warn = document.createElement('span');
+        warn.textContent = 'delete this project?';
+        const btns = document.createElement('div');
+        btns.className = 'group';
+        const yesBtn = document.createElement('button');
+        yesBtn.textContent = 'delete';
+        yesBtn.style.color = '#ff7373';
+        yesBtn.addEventListener('click', () => {
+          projects = projects.filter(p => p.id !== proj.id);
+          pendingDeleteId = null;
+          if (currentProjectId === proj.id) {
+            if (projects.length) {
+              applyProjectToEditor(projects[0]);
+            } else {
+              resetEditorEmpty();
+            }
+          }
+          persistProjectsStore();
+          renderHomeMenu();
+        });
+        const noBtn = document.createElement('button');
+        noBtn.textContent = 'cancel';
+        noBtn.addEventListener('click', () => {
+          pendingDeleteId = null;
+          renderHomeMenu();
+        });
+        btns.append(yesBtn, noBtn);
+        confirmRow.append(warn, btns);
+        card.appendChild(confirmRow);
+      } else {
+        const acts = document.createElement('div');
+        acts.className = 'project-actions';
+
+        const openProjBtn = document.createElement('button');
+        openProjBtn.textContent = proj.id === currentProjectId ? 'continue' : 'open';
+        openProjBtn.className = 'active';
+        openProjBtn.addEventListener('click', () => {
+          if (proj.id !== currentProjectId) {
+            saveCurrentProject(false);
+            applyProjectToEditor(proj);
+          }
+          homeOverlay.classList.add('hidden');
+        });
+
+        const renBtn = document.createElement('button');
+        renBtn.textContent = 'rename';
+        renBtn.addEventListener('click', () => {
+          pendingDeleteId = null;
+          renamingProjectId = proj.id;
+          renderHomeMenu();
+        });
+
+        const dupBtn = document.createElement('button');
+        dupBtn.textContent = 'duplicate';
+        dupBtn.addEventListener('click', () => {
+          const copy = JSON.parse(JSON.stringify(proj));
+          copy.id = genProjectId();
+          copy.name = (proj.name || 'untitled') + ' (copy)';
+          copy.createdAt = Date.now();
+          copy.updatedAt = Date.now();
+          projects.unshift(copy);
+          persistProjectsStore();
+          renderHomeMenu();
+        });
+
+        const expBtn = document.createElement('button');
+        expBtn.textContent = 'export';
+        expBtn.addEventListener('click', () => exportProjectJson(proj));
+
+        const shrBtn = document.createElement('button');
+        shrBtn.textContent = 'share';
+        shrBtn.addEventListener('click', () => openShareModal(proj));
+
+        const delBtn = document.createElement('button');
+        delBtn.textContent = 'delete';
+        delBtn.className = 'danger';
+        delBtn.addEventListener('click', () => {
+          renamingProjectId = null;
+          pendingDeleteId = proj.id;
+          renderHomeMenu();
+        });
+
+        acts.append(openProjBtn, renBtn, dupBtn, expBtn, shrBtn, delBtn);
+        card.appendChild(acts);
+      }
+
+      projectsGrid.appendChild(card);
+    });
+  }
+
+  function openHomeMenu() {
+    if (projects.length && currentProjectId) saveCurrentProject(false);
+    pendingDeleteId = null;
+    pendingDeleteAll = false;
+    renamingProjectId = null;
+    renderHomeMenu();
+    homeOverlay.classList.remove('hidden');
+  }
+
+  function createNewProjectAndOpen() {
+    saveCurrentProject(false);
+    const np = createProjectData(`project ${projects.length + 1}`);
+    projects.unshift(np);
+    currentVideoMeta = null;
+    if (currentObjectUrl) {
+      URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = null;
+    }
+    video.removeAttribute('src');
+    video.load();
+    duration = 0;
+    playBtn.disabled = true;
+    muteBtn.disabled = true;
+    exportBtn.disabled = true;
+    bgCanvas.classList.remove('active');
+    outCtx.clearRect(0, 0, outCanvas.width, outCanvas.height);
+    applyProjectToEditor(np);
+    homeOverlay.classList.add('hidden');
+  }
+
+  let isSavingHome = false;
+
+  function saveAndGoHome() {
+    if (isSavingHome) return;
+    if (!homeOverlay.classList.contains('hidden')) return;
+    isSavingHome = true;
+
+    saveCurrentProject(false);
+    if (uploadRafId !== null) {
+      cancelAnimationFrame(uploadRafId);
+      uploadRafId = null;
+    }
+
+    uploadLabel.textContent = 'saving...';
+    uploadFill.style.width = '0%';
+    uploadPct.textContent = '0%';
+    uploadOverlay.classList.remove('hidden');
+
+    const totalMs = 700;
+    const start = performance.now();
+    const step = now => {
+      const p = Math.max(0, Math.min(1, (now - start) / totalMs));
+      uploadFill.style.width = (p * 100).toFixed(1) + '%';
+      uploadPct.textContent = Math.round(p * 100) + '%';
+      if (p < 1) {
+        uploadRafId = requestAnimationFrame(step);
+      } else {
+        uploadRafId = null;
+        isSavingHome = false;
+        uploadOverlay.classList.add('hidden');
+        openHomeMenu();
+      }
+    };
+    uploadRafId = requestAnimationFrame(step);
+  }
+
+  homeBtn.addEventListener('click', openHomeMenu);
+  closeHomeBtn.addEventListener('click', () => {
+    if (!projects.length) return;
+    homeOverlay.classList.add('hidden');
+  });
+  newProjectBtn.addEventListener('click', createNewProjectAndOpen);
+  emptyNewProjectBtn.addEventListener('click', createNewProjectAndOpen);
+  deleteAllProjectsBtn.addEventListener('click', () => {
+    if (!projects.length) return;
+    if (!pendingDeleteAll) {
+      pendingDeleteAll = true;
+      renderHomeMenu();
+      return;
+    }
+    projects = [];
+    pendingDeleteAll = false;
+    pendingDeleteId = null;
+    renamingProjectId = null;
+    resetEditorEmpty();
+    persistProjectsStore();
+    renderHomeMenu();
+  });
+  importProjectBtn.addEventListener('click', () => importProjectInput.click());
+  importProjectInput.addEventListener('change', e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!parsed || typeof parsed !== 'object') return;
+        parsed.id = genProjectId();
+        parsed.name = parsed.name || file.name.replace(/\.json$/i, '') || 'imported';
+        parsed.updatedAt = Date.now();
+        projects.unshift(parsed);
+        persistProjectsStore();
+        renderHomeMenu();
+      } catch {
+        flashSaveStatus('invalid json');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  // Autosave every 15s + on tab close/hide
+  setInterval(() => {
+    saveCurrentProject(true);
+  }, 15000);
+  window.addEventListener('beforeunload', () => saveCurrentProject(false));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveCurrentProject(false);
+  });
+
+  // --- Shareable Link & Shortener ---
+  function bytesToBase64Url(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function base64UrlToBytes(str) {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/') + pad);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function encodeProjectToHash(proj) {
+    const payload = JSON.stringify({
+      n: proj.name || 'shared',
+      c: proj.clips || [],
+      d: proj.defaults || {},
+      o: proj.defaultOpts || {},
+      z: proj.timelineZoom || 1,
+      v: proj.videoMeta && proj.videoMeta.url ? proj.videoMeta.url : '',
+      vn: proj.videoMeta && proj.videoMeta.name ? proj.videoMeta.name : ''
+    });
+    const raw = new TextEncoder().encode(payload);
+    if (typeof CompressionStream === 'function') {
+      const cs = new CompressionStream('deflate-raw');
+      const writer = cs.writable.getWriter();
+      writer.write(raw);
+      writer.close();
+      const buf = await new Response(cs.readable).arrayBuffer();
+      return 'z.' + bytesToBase64Url(new Uint8Array(buf));
+    }
+    return 'b.' + bytesToBase64Url(raw);
+  }
+
+  async function decodeProjectFromHash(token) {
+    const isZip = token.startsWith('z.');
+    const body = token.slice(2);
+    let bytes = base64UrlToBytes(body);
+    if (isZip) {
+      if (typeof DecompressionStream !== 'function') throw new Error('no decompression');
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      writer.write(bytes);
+      writer.close();
+      const buf = await new Response(ds.readable).arrayBuffer();
+      bytes = new Uint8Array(buf);
+    }
+    const obj = JSON.parse(new TextDecoder().decode(bytes));
+    const proj = createProjectData(obj.n || 'shared project');
+    proj.clips = Array.isArray(obj.c) ? obj.c : [];
+    proj.clipIdSeq = proj.clips.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
+    if (obj.d && typeof obj.d === 'object') proj.defaults = { ...proj.defaults, ...obj.d };
+    if (obj.o && typeof obj.o === 'object') proj.defaultOpts = { ...proj.defaultOpts, ...obj.o };
+    proj.timelineZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(obj.z) || 1));
+    if (obj.v || obj.vn) {
+      proj.videoMeta = {
+        name: obj.vn || (obj.v ? obj.v.split('/').pop().split('?')[0] : 'shared video'),
+        url: obj.v || '',
+        size: 0, duration: 0, width: 0, height: 0, kbps: 1200
+      };
+    }
+    return proj;
+  }
+
+  function loadVideoFromUrl(url, label) {
+    if (!url) return;
+    if (currentObjectUrl) {
+      URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = null;
+    }
+    sourceFileSize = 0;
+    currentVideoMeta = {
+      name: label || url.split('/').pop().split('?')[0] || 'remote video',
+      url,
+      size: 0, duration: 0, width: 0, height: 0, kbps: sourceKbps
+    };
+    video.src = url;
+    lastRenderedVideoTime = -1;
+    pendingSeekTime = null;
+    fileInfo.textContent = currentVideoMeta.name;
+    dropHint.classList.add('hidden');
+  }
+
+  let activeShareProject = null;
+
+  async function buildShareLink() {
+    const proj = activeShareProject || getActiveProject();
+    if (!proj) return '';
+    const vUrl = shareVideoUrl.value.trim();
+    const clone = JSON.parse(JSON.stringify(proj));
+    if (vUrl) {
+      clone.videoMeta = { ...(clone.videoMeta || {}), url: vUrl, name: (clone.videoMeta && clone.videoMeta.name) || vUrl.split('/').pop().split('?')[0] || 'shared video' };
+    }
+    const token = await encodeProjectToHash(clone);
+    const base = location.href.split('#')[0];
+    const full = `${base}#s=${token}`;
+    shareLinkOut.value = full;
+    shareStatus.textContent = vUrl
+      ? `link ready (${full.length} chars) — includes video url + effects.`
+      : `link ready (${full.length} chars) — add a direct video url above so other devices can play it.`;
+    return full;
+  }
+
+  async function openShareModal(proj) {
+    if (homeOverlay.classList.contains('hidden')) saveCurrentProject(false);
+    activeShareProject = proj || getActiveProject();
+    if (!activeShareProject) {
+      activeShareProject = createProjectData('untitled');
+      projects.unshift(activeShareProject);
+      currentProjectId = activeShareProject.id;
+      persistProjectsStore();
+    }
+    shareVideoUrl.value = (activeShareProject.videoMeta && activeShareProject.videoMeta.url) ? activeShareProject.videoMeta.url : '';
+    shareOverlay.classList.remove('hidden');
+    await buildShareLink();
+  }
+
+  shareBtn.addEventListener('click', () => openShareModal(getActiveProject()));
+  closeShareBtn.addEventListener('click', () => shareOverlay.classList.add('hidden'));
+  shareOverlay.addEventListener('click', e => {
+    if (e.target === shareOverlay) shareOverlay.classList.add('hidden');
+  });
+  genShareBtn.addEventListener('click', buildShareLink);
+  shareVideoUrl.addEventListener('change', buildShareLink);
+
+  shortenShareBtn.addEventListener('click', async () => {
+    const longUrl = shareLinkOut.value || await buildShareLink();
+    if (!longUrl) return;
+    if (location.protocol === 'file:') {
+      shareStatus.textContent = 'host this html online (http/https) to shorten links — local file:// urls cannot be shortened by tinyurl.';
+      return;
+    }
+    shortenShareBtn.disabled = true;
+    shareStatus.textContent = 'shortening...';
+    try {
+      const res = await fetch(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(longUrl)}`);
+      if (!res.ok) throw new Error('status ' + res.status);
+      const shortUrl = (await res.text()).trim();
+      if (/^https?:\/\//.test(shortUrl)) {
+        shareLinkOut.value = shortUrl;
+        shareStatus.textContent = 'shortened! click copy link to share.';
+      } else {
+        throw new Error('invalid response');
+      }
+    } catch {
+      shareStatus.textContent = 'shortener unavailable (cors/offline) — full #s= link is still ready to copy.';
+    } finally {
+      shortenShareBtn.disabled = false;
+    }
+  });
+
+  copyShareBtn.addEventListener('click', async () => {
+    const text = shareLinkOut.value;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      shareStatus.textContent = 'copied to clipboard!';
+    } catch {
+      shareLinkOut.select();
+      document.execCommand('copy');
+      shareStatus.textContent = 'copied!';
+    }
+  });
+
+  async function tryRestoreFromHash() {
+    const h = location.hash || '';
+    if (!h.startsWith('#s=')) return false;
+    try {
+      const proj = await decodeProjectFromHash(h.slice(3));
+      projects.unshift(proj);
+      applyProjectToEditor(proj);
+      homeOverlay.classList.add('hidden');
+      if (proj.videoMeta && proj.videoMeta.url) {
+        loadVideoFromUrl(proj.videoMeta.url, proj.videoMeta.name);
+      }
+      persistProjectsStore();
+      flashSaveStatus('loaded shared');
+      return true;
+    } catch {
+      flashSaveStatus('bad share link');
+      return false;
+    }
+  }
+
   buildLanes();
   updateTimelineZoom();
   fitPreviewCanvas();
+  loadProjectsStore();
+  if (projects.length) {
+    const active = getActiveProject() || projects[0];
+    applyProjectToEditor(active);
+  } else {
+    resetEditorEmpty();
+  }
+  renderHomeMenu();
+  homeOverlay.classList.remove('hidden');
+  tryRestoreFromHash();
   requestAnimationFrame(tick);
 })();
 </script>
