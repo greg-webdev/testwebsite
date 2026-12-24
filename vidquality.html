@@ -227,6 +227,49 @@
     border-color: var(--text-dim);
   }
 
+  .upload-overlay {
+    position: absolute;
+    z-index: 8;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 18px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    min-width: 240px;
+  }
+
+  .upload-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-bright);
+  }
+
+  .upload-pct {
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .upload-bar {
+    width: 100%;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .upload-fill {
+    width: 0%;
+    height: 100%;
+    background: var(--text-bright);
+    will-change: width;
+  }
+
   .controls-bar {
     display: flex;
     align-items: center;
@@ -547,6 +590,15 @@
     <canvas id="bgCanvas" width="32" height="18" aria-hidden="true"></canvas>
     <canvas id="outCanvas" width="640" height="360"></canvas>
     <div class="censor-overlay" id="censorOverlay"></div>
+    <div class="upload-overlay hidden" id="uploadOverlay">
+      <div class="upload-head">
+        <span>uploading...</span>
+        <span class="upload-pct" id="uploadPct">0%</span>
+      </div>
+      <div class="upload-bar">
+        <div class="upload-fill" id="uploadFill"></div>
+      </div>
+    </div>
     <div class="drop-hint" id="dropHint">drop video or click to load</div>
   </div>
 
@@ -627,6 +679,9 @@
   let clipIdSeq = 1;
   let selectedClipId = null;
   let duration = 0;
+  let sourceFileSize = 0;
+  let sourceResH = 720;
+  let sourceKbps = 1200;
   let isPlaying = false;
   let isExporting = false;
   let recorder = null;
@@ -653,6 +708,9 @@
   const censorOverlay = document.getElementById('censorOverlay');
   const stage = document.getElementById('stage');
   const dropHint = document.getElementById('dropHint');
+  const uploadOverlay = document.getElementById('uploadOverlay');
+  const uploadFill = document.getElementById('uploadFill');
+  const uploadPct = document.getElementById('uploadPct');
   const fileInput = document.getElementById('fileInput');
   const openBtn = document.getElementById('openBtn');
   const playBtn = document.getElementById('playBtn');
@@ -963,6 +1021,8 @@
       start: Number(start.toFixed(2)),
       end: Number(end.toFixed(2)),
       value: defaultVal,
+      resH: sourceResH,
+      kbps: sourceKbps,
       fadeIn: 0,
       fadeOut: 0,
       opts: JSON.parse(JSON.stringify(defaultOpts[key]))
@@ -1233,6 +1293,61 @@
       ctxMenu.appendChild(sRow);
     });
 
+    // Resolution (p) & bitrate (kbps) for every effect clip
+    const resMax = Math.max(72, sourceResH || 720);
+    if (typeof clip.resH !== 'number') clip.resH = resMax;
+    const resRow = document.createElement('div');
+    resRow.className = 'ctx-row';
+    const resLbl = document.createElement('label');
+    resLbl.textContent = 'res (p)';
+    const resRng = document.createElement('input');
+    resRng.type = 'range';
+    resRng.min = 72; resRng.max = resMax; resRng.step = 2; resRng.value = Math.min(resMax, Math.max(72, clip.resH));
+    const resNum = document.createElement('input');
+    resNum.type = 'number';
+    resNum.min = 72; resNum.max = resMax; resNum.step = 2; resNum.value = resRng.value;
+    const syncRes = v => {
+      const val = Math.max(72, Math.min(resMax, Math.round(Number(v) || resMax)));
+      clip.resH = val;
+      resRng.value = val;
+      resNum.value = val;
+      renderFrame(true);
+    };
+    resRng.addEventListener('input', () => syncRes(resRng.value));
+    resNum.addEventListener('input', () => syncRes(resNum.value));
+    resRow.append(resLbl, resRng, resNum);
+    ctxMenu.appendChild(resRow);
+
+    const brMax = Math.max(4000, sourceKbps || 1200);
+    if (typeof clip.kbps !== 'number') clip.kbps = sourceKbps;
+    const brRow = document.createElement('div');
+    brRow.className = 'ctx-row';
+    const brLbl = document.createElement('label');
+    brLbl.textContent = 'kbps';
+    const brRng = document.createElement('input');
+    brRng.type = 'range';
+    brRng.min = 30; brRng.max = brMax; brRng.step = 10; brRng.value = Math.min(brMax, Math.max(30, clip.kbps));
+    const brNum = document.createElement('input');
+    brNum.type = 'number';
+    brNum.min = 30; brNum.max = brMax; brNum.step = 10; brNum.value = brRng.value;
+    const syncKbps = v => {
+      const val = Math.max(30, Math.min(brMax, Math.round(Number(v) || sourceKbps)));
+      clip.kbps = val;
+      brRng.value = val;
+      brNum.value = val;
+      if (clip.key === 'bitrate') {
+        clip.value = val;
+        pRng.value = val;
+        pNum.value = val;
+        renderClips();
+      }
+      renderFrame(true);
+    };
+    brRng.addEventListener('input', () => syncKbps(brRng.value));
+    brNum.addEventListener('input', () => syncKbps(brNum.value));
+    brRow.append(brLbl, brRng, brNum);
+    ctxMenu.appendChild(brRow);
+
     // Timing
     const makeTimeRow = (label, prop, minV, maxV) => {
       const r = document.createElement('div');
@@ -1288,6 +1403,8 @@
     resetBtn.textContent = 'reset';
     resetBtn.addEventListener('click', () => {
       clip.value = eff.def;
+      clip.resH = sourceResH;
+      clip.kbps = sourceKbps;
       clip.fadeIn = 0;
       clip.fadeOut = 0;
       clip.opts = JSON.parse(JSON.stringify(defaultOpts[eff.key]));
@@ -1337,6 +1454,21 @@
 
   function evaluateEffects(t) {
     const state = {};
+    let targetResH = sourceResH || 720;
+    let customKbps = null;
+
+    for (let i = 0; i < clips.length; i++) {
+      const c = clips[i];
+      if (t >= c.start && t <= c.end) {
+        if (typeof c.resH === 'number' && c.resH > 0 && c.resH < targetResH) {
+          targetResH = c.resH;
+        }
+        if (typeof c.kbps === 'number' && c.kbps !== sourceKbps) {
+          customKbps = c.kbps;
+        }
+      }
+    }
+
     EFFECTS.forEach(eff => {
       if (eff.key === 'censor') {
         const active = getActiveCensors(t);
@@ -1364,6 +1496,11 @@
       state[eff.key] = { val, opts };
       laneValEls[eff.key].textContent = formatVal(eff, val);
     });
+
+    state.targetResH = targetResH;
+    state.targetKbps = state.bitrate.val !== defaults.bitrate
+      ? state.bitrate.val
+      : (customKbps !== null ? customKbps : state.bitrate.val);
     return state;
   }
 
@@ -1597,7 +1734,8 @@
       fitPreviewCanvas();
     }
 
-    const scale = Math.max(0.05, Math.min(1, state.quality.val));
+    const resRatio = Math.max(0.05, Math.min(1, (state.targetResH || sourceResH) / Math.max(1, sourceResH || vw)));
+    const scale = Math.max(0.05, Math.min(1, state.quality.val * resRatio));
     const sw = Math.max(2, Math.round(vw * scale));
     const sh = Math.max(2, Math.round(vh * scale));
     if (workCanvas.width !== sw || workCanvas.height !== sh) {
@@ -1737,6 +1875,53 @@
     requestAnimationFrame(tick);
   }
 
+  let uploadRafId = null;
+
+  function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let i = 0;
+    let v = bytes;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return (i >= 2 ? v.toFixed(1) : Math.round(v)) + ' ' + units[i];
+  }
+
+  function startUploadProgress(file) {
+    if (uploadRafId !== null) {
+      cancelAnimationFrame(uploadRafId);
+      uploadRafId = null;
+    }
+    const sizeMB = file.size / (1024 * 1024);
+    const totalMs = Math.max(1000, Math.min(15000, 1000 + (Math.sqrt(sizeMB) / Math.sqrt(30720)) * 14000));
+    const start = performance.now();
+
+    uploadFill.style.width = '0%';
+    uploadPct.textContent = '0%';
+    uploadOverlay.classList.remove('hidden');
+    outCanvas.style.opacity = '0';
+    bgCanvas.classList.remove('active');
+
+    const step = now => {
+      const p = Math.max(0, Math.min(1, (now - start) / totalMs));
+      const pct = Math.round(p * 100);
+      uploadFill.style.width = (p * 100).toFixed(1) + '%';
+      uploadPct.textContent = pct + '%';
+
+      if (p < 1) {
+        uploadRafId = requestAnimationFrame(step);
+      } else {
+        uploadRafId = null;
+        uploadOverlay.classList.add('hidden');
+        outCanvas.style.opacity = '';
+        if (video.readyState >= 2) {
+          bgCanvas.classList.add('active');
+          renderFrame(true);
+        }
+      }
+    };
+    uploadRafId = requestAnimationFrame(step);
+  }
+
   function loadFile(file) {
     if (!file) return;
     if (currentObjectUrl) {
@@ -1744,11 +1929,13 @@
       currentObjectUrl = null;
     }
     currentObjectUrl = URL.createObjectURL(file);
+    sourceFileSize = file.size || 0;
     video.src = currentObjectUrl;
     lastRenderedVideoTime = -1;
     pendingSeekTime = null;
-    fileInfo.textContent = file.name;
+    fileInfo.textContent = `${file.name} (${formatBytes(file.size)})`;
     dropHint.classList.add('hidden');
+    startUploadProgress(file);
   }
 
   video.addEventListener('seeked', () => {
@@ -1774,6 +1961,17 @@
 
   video.addEventListener('loadedmetadata', () => {
     duration = video.duration || 0;
+    sourceResH = video.videoHeight || 720;
+    if (sourceFileSize > 0 && duration > 0) {
+      sourceKbps = Math.max(30, Math.min(20000, Math.round((sourceFileSize * 8) / (duration * 1000))));
+    } else {
+      sourceKbps = 1200;
+    }
+    const brEff = EFFECT_MAP.bitrate;
+    brEff.max = Math.max(4000, sourceKbps);
+    defaults.bitrate = sourceKbps;
+    if (laneValEls.bitrate) laneValEls.bitrate.textContent = formatVal(brEff, sourceKbps);
+
     const size = getPreviewSize(video.videoWidth || 640, video.videoHeight || 360);
     outCanvas.width = size.w;
     outCanvas.height = size.h;
@@ -1856,6 +2054,47 @@
     muteBtn.textContent = video.muted ? 'unmute' : 'mute';
   });
 
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else if (stage.requestFullscreen) {
+      stage.requestFullscreen();
+    }
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    fitPreviewCanvas();
+    renderCensorOverlay();
+  });
+
+  window.addEventListener('keydown', e => {
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
+
+    const k = e.key.toLowerCase();
+    const isPlain = !e.ctrlKey && !e.metaKey && !e.altKey;
+
+    if (isPlain && e.code === 'Space') {
+      e.preventDefault();
+      if (duration) playBtn.click();
+      return;
+    }
+    if (isPlain && k === 'm') {
+      e.preventDefault();
+      if (duration) muteBtn.click();
+      return;
+    }
+    if (isPlain && k === 't') {
+      e.preventDefault();
+      toggleFullscreen();
+      return;
+    }
+
+    // Block all other page shortcuts
+    e.preventDefault();
+    e.stopPropagation();
+  }, { capture: true });
+
   clearClipsBtn.addEventListener('click', () => {
     clips = [];
     selectedClipId = null;
@@ -1871,7 +2110,7 @@
     }
 
     const stateAtStart = evaluateEffects(0);
-    const targetBps = Math.max(30000, Math.round(stateAtStart.bitrate.val * 1000));
+    const targetBps = Math.max(30000, Math.round((stateAtStart.targetKbps || stateAtStart.bitrate.val) * 1000));
     const canvasStream = outCanvas.captureStream(Math.max(1, Math.min(60, stateAtStart.fpsCap.val)));
 
     // Attach source audio if available
