@@ -580,7 +580,7 @@
 
 <div class="ctx-menu" id="ctxMenu"></div>
 
-<video id="srcVideo" playsinline crossorigin="anonymous" style="display:none"></video>
+<video id="srcVideo" playsinline preload="metadata" crossorigin="anonymous" style="display:none"></video>
 
 <script>
 (() => {
@@ -633,6 +633,11 @@
   let recordedChunks = [];
   let lastFrameTime = 0;
   let lastRenderStamp = 0;
+  let lastRenderedVideoTime = -1;
+  let lastOverlaySig = '';
+  let currentObjectUrl = null;
+  let pendingSeekTime = null;
+  let rulerScrollRafId = null;
   let lightConfirm = false;
   let lightBusy = false;
 
@@ -722,23 +727,38 @@
 
   function startEdgeAutoScroll(getClientX, onScrolled) {
     let rafId = null;
-    const step = () => {
+    let holdStart = null;
+    let holdDir = 0;
+    const step = now => {
       const x = getClientX();
       if (x !== null) {
         const sRect = timelineScroll.getBoundingClientRect();
         const leftEdge = sRect.left + HEADER_W;
         const rightEdge = sRect.right;
         const zone = 40;
-        let dx = 0;
+        let dir = 0;
+        let proximity = 0;
         if (x < leftEdge + zone) {
-          dx = -Math.max(2, Math.ceil(((leftEdge + zone - x) / zone) * 14));
+          dir = -1;
+          proximity = Math.min(2.5, Math.max(0.1, (leftEdge + zone - x) / zone));
         } else if (x > rightEdge - zone) {
-          dx = Math.max(2, Math.ceil(((x - (rightEdge - zone)) / zone) * 14));
+          dir = 1;
+          proximity = Math.min(2.5, Math.max(0.1, (x - (rightEdge - zone)) / zone));
         }
-        if (dx !== 0) {
+        if (dir !== 0) {
+          if (holdDir !== dir || holdStart === null) {
+            holdDir = dir;
+            holdStart = now;
+          }
+          const heldSec = (now - holdStart) / 1000;
+          const accel = 1 + Math.min(10, heldSec * 1.4 + heldSec * heldSec * 1.6);
+          const speed = Math.max(2, Math.round(proximity * 10 * accel));
           const prev = timelineScroll.scrollLeft;
-          timelineScroll.scrollLeft = Math.max(0, prev + dx);
+          timelineScroll.scrollLeft = Math.max(0, prev + dir * speed);
           if (timelineScroll.scrollLeft !== prev) onScrolled();
+        } else {
+          holdDir = 0;
+          holdStart = null;
         }
       }
       rafId = requestAnimationFrame(step);
@@ -777,9 +797,28 @@
     }
   }, { passive: false });
 
-  window.addEventListener('contextmenu', e => {
-    e.preventDefault();
-  });
+  function getPreviewSize(vw, vh) {
+    const maxW = isExporting ? vw : 1280;
+    const maxH = isExporting ? vh : 720;
+    if (vw <= maxW && vh <= maxH) return { w: vw, h: vh };
+    const ratio = Math.min(maxW / vw, maxH / vh);
+    return {
+      w: Math.max(2, Math.round(vw * ratio)),
+      h: Math.max(2, Math.round(vh * ratio))
+    };
+  }
+
+  function scheduleRulerRender() {
+    if (rulerScrollRafId !== null) return;
+    rulerScrollRafId = requestAnimationFrame(() => {
+      rulerScrollRafId = null;
+      renderRuler();
+    });
+  }
+
+  timelineScroll.addEventListener('scroll', () => {
+    if (duration) scheduleRulerRender();
+  }, { passive: true });
 
   // Build lanes
   const laneTrackEls = {};
@@ -865,9 +904,13 @@
     return niceSteps.find(s => s * pxPerSec >= 55) || 3600;
   }
 
+  window.addEventListener('contextmenu', e => {
+    e.preventDefault();
+  });
+
   function renderRuler() {
-    rulerTrack.querySelectorAll('.tick').forEach(el => el.remove());
     if (!duration) {
+      rulerTrack.querySelectorAll('.tick').forEach(el => el.remove());
       lastRulerStep = null;
       return;
     }
@@ -875,8 +918,19 @@
     const step = computeRulerStep(trackW);
     lastRulerStep = step;
     const decimals = step < 1 ? 1 : 0;
+
+    // Virtualize ticks to only the visible horizontal scroll window
+    const viewW = getTrackViewportW();
+    const scrollLeft = timelineScroll.scrollLeft;
+    const overscanPx = 200;
+    const startRatio = Math.max(0, (scrollLeft - overscanPx) / trackW);
+    const endRatio = Math.min(1, (scrollLeft + viewW + overscanPx) / trackW);
+    const startT = Math.floor((startRatio * duration) / step) * step;
+    const endT = Math.min(duration, Math.ceil((endRatio * duration) / step) * step);
+
+    rulerTrack.querySelectorAll('.tick').forEach(el => el.remove());
     const frag = document.createDocumentFragment();
-    for (let t = 0; t <= duration + 1e-6; t += step) {
+    for (let t = Math.max(0, startT); t <= endT + 1e-6; t += step) {
       const tick = document.createElement('div');
       tick.className = 'tick';
       tick.style.left = (t / duration) * 100 + '%';
@@ -996,7 +1050,9 @@
           }
           el.style.left = (clip.start / duration) * 100 + '%';
           el.style.width = ((clip.end - clip.start) / duration) * 100 + '%';
-          renderFrame(true);
+          const ct = video.currentTime;
+          const affectsNow = (ct >= initStart && ct <= initEnd) || (ct >= clip.start && ct <= clip.end);
+          if (affectsNow) renderFrame(true);
         };
 
         const stopAutoScroll = startEdgeAutoScroll(() => lastClientX, () => applyDrag(lastClientX));
@@ -1389,20 +1445,32 @@
   function renderCensorOverlay() {
     if (isDraggingCensor) return;
     if (isExporting || !duration || !video.videoWidth) {
-      censorOverlay.innerHTML = '';
-      censorOverlay.style.display = 'none';
+      if (lastOverlaySig !== 'hidden') {
+        censorOverlay.innerHTML = '';
+        censorOverlay.style.display = 'none';
+        lastOverlaySig = 'hidden';
+      }
       return;
     }
 
     const active = getActiveCensors(video.currentTime);
     if (!active.length) {
-      censorOverlay.innerHTML = '';
-      censorOverlay.style.display = 'none';
+      if (lastOverlaySig !== 'empty') {
+        censorOverlay.innerHTML = '';
+        censorOverlay.style.display = 'none';
+        lastOverlaySig = 'empty';
+      }
       return;
     }
 
     const cRect = outCanvas.getBoundingClientRect();
     const sRect = stage.getBoundingClientRect();
+    const geomSig = `${Math.round(cRect.left - sRect.left)},${Math.round(cRect.top - sRect.top)},${Math.round(cRect.width)},${Math.round(cRect.height)}`;
+    const itemsSig = active.map(({ clip }) => `${clip.id}:${clip.opts.x},${clip.opts.y},${clip.opts.w},${clip.opts.h},${clip.opts.style || 'black'},${clip.id === selectedClipId ? 1 : 0}`).join('|');
+    const sig = geomSig + '::' + itemsSig;
+    if (sig === lastOverlaySig) return;
+    lastOverlaySig = sig;
+
     censorOverlay.style.display = 'block';
     censorOverlay.style.left = (cRect.left - sRect.left) + 'px';
     censorOverlay.style.top = (cRect.top - sRect.top) + 'px';
@@ -1482,26 +1550,51 @@
     });
   }
 
+  function fitPreviewCanvas() {
+    if (!outCanvas.width || !outCanvas.height) return;
+    const sRect = stage.getBoundingClientRect();
+    if (!sRect.width || !sRect.height) return;
+    const vAspect = outCanvas.width / outCanvas.height;
+    const sAspect = sRect.width / sRect.height;
+    let dispW, dispH;
+    if (sAspect > vAspect) {
+      dispH = sRect.height;
+      dispW = dispH * vAspect;
+    } else {
+      dispW = sRect.width;
+      dispH = dispW / vAspect;
+    }
+    outCanvas.style.width = Math.round(dispW) + 'px';
+    outCanvas.style.height = Math.round(dispH) + 'px';
+  }
+
   window.addEventListener('resize', () => {
     updateTimelineZoom();
     renderRuler();
+    fitPreviewCanvas();
     renderCensorOverlay();
   });
 
   function renderFrame(force = false) {
-    if (!video.videoWidth || !video.videoHeight) return;
+    if (!video.videoWidth || !video.videoHeight || video.readyState < 2) return;
     const now = performance.now();
-    const state = evaluateEffects(video.currentTime);
+    const curTime = video.currentTime;
+    if (!force && curTime === lastRenderedVideoTime) return;
+
+    const state = evaluateEffects(curTime);
 
     const fpsCap = Math.max(1, state.fpsCap.val);
     if (!force && now - lastRenderStamp < 1000 / fpsCap) return;
     lastRenderStamp = now;
+    lastRenderedVideoTime = curTime;
 
-    const vw = video.videoWidth;
-    const vh = video.videoHeight;
+    const size = getPreviewSize(video.videoWidth, video.videoHeight);
+    const vw = size.w;
+    const vh = size.h;
     if (outCanvas.width !== vw || outCanvas.height !== vh) {
       outCanvas.width = vw;
       outCanvas.height = vh;
+      fitPreviewCanvas();
     }
 
     const scale = Math.max(0.05, Math.min(1, state.quality.val));
@@ -1512,10 +1605,15 @@
       workCanvas.height = sh;
     }
 
-    const filterStr = `saturate(${state.saturation.val}%) contrast(${state.contrast.val}%) blur(${state.blur.val}px)`;
+    const sat = state.saturation.val;
+    const con = state.contrast.val;
+    const blr = state.blur.val;
+    const filterStr = (sat !== 100 || con !== 100 || blr > 0)
+      ? `saturate(${sat}%) contrast(${con}%) blur(${blr}px)`
+      : 'none';
     workCtx.filter = filterStr;
     workCtx.drawImage(video, 0, 0, sw, sh);
-    workCtx.filter = 'none';
+    if (filterStr !== 'none') workCtx.filter = 'none';
 
     outCtx.imageSmoothingEnabled = state.quality.opts.pixelated !== 'pixelated';
     outCtx.clearRect(0, 0, vw, vh);
@@ -1528,46 +1626,51 @@
     if (posterizeLvl < 32 || noiseAmt > 0 || rgbShift > 0) {
       const img = outCtx.getImageData(0, 0, vw, vh);
       const data = img.data;
-      const copy = rgbShift > 0 ? new Uint8ClampedArray(data) : null;
-      const noiseMode = state.noise.opts.mode || 'mono';
+      const doRgb = rgbShift > 0;
+      const copy = doRgb ? new Uint8ClampedArray(data) : null;
+      const isMonoNoise = (state.noise.opts.mode || 'mono') === 'mono';
       const grain = Math.max(1, Math.round(state.noise.opts.size || 1));
       const dir = state.rgbSplit.opts.dir || 'horizontal';
-      const step = posterizeLvl < 32 ? 255 / (posterizeLvl - 1) : 0;
+      const dx = (doRgb && (dir === 'horizontal' || dir === 'diagonal')) ? rgbShift : 0;
+      const dy = (doRgb && (dir === 'vertical' || dir === 'diagonal')) ? rgbShift : 0;
+      const doPoster = posterizeLvl < 32;
+      const step = doPoster ? 255 / (posterizeLvl - 1) : 0;
+      const invStep = doPoster ? 1 / step : 0;
+      const noiseScale = noiseAmt * 2.55;
+      const doNoise = noiseAmt > 0;
 
       for (let y = 0; y < vh; y++) {
+        const row = y * vw;
+        const ryRow = Math.min(vh - 1, Math.max(0, y + dy)) * vw;
+        const byRow = Math.min(vh - 1, Math.max(0, y - dy)) * vw;
+        const yGrain = (y % grain) === 0;
         for (let x = 0; x < vw; x++) {
-          const i = (y * vw + x) * 4;
+          const i = (row + x) * 4;
           let r = data[i];
           let g = data[i + 1];
           let b = data[i + 2];
 
           if (copy) {
-            const dx = (dir === 'horizontal' || dir === 'diagonal') ? rgbShift : 0;
-            const dy = (dir === 'vertical' || dir === 'diagonal') ? rgbShift : 0;
             const rx = Math.min(vw - 1, Math.max(0, x + dx));
-            const ry = Math.min(vh - 1, Math.max(0, y + dy));
             const bx = Math.min(vw - 1, Math.max(0, x - dx));
-            const by = Math.min(vh - 1, Math.max(0, y - dy));
-            r = copy[(ry * vw + rx) * 4];
-            b = copy[(by * vw + bx) * 4 + 2];
+            r = copy[(ryRow + rx) * 4];
+            b = copy[(byRow + bx) * 4 + 2];
           }
 
-          if (step > 0) {
-            r = Math.round(r / step) * step;
-            g = Math.round(g / step) * step;
-            b = Math.round(b / step) * step;
+          if (doPoster) {
+            r = Math.round(r * invStep) * step;
+            g = Math.round(g * invStep) * step;
+            b = Math.round(b * invStep) * step;
           }
 
-          if (noiseAmt > 0) {
-            if (x % grain === 0 && y % grain === 0) {
-              const n = (Math.random() - 0.5) * 2.55 * noiseAmt;
-              if (noiseMode === 'mono') {
-                r += n; g += n; b += n;
-              } else {
-                r += (Math.random() - 0.5) * 2.55 * noiseAmt;
-                g += (Math.random() - 0.5) * 2.55 * noiseAmt;
-                b += (Math.random() - 0.5) * 2.55 * noiseAmt;
-              }
+          if (doNoise && yGrain && (x % grain) === 0) {
+            if (isMonoNoise) {
+              const n = (Math.random() - 0.5) * noiseScale;
+              r += n; g += n; b += n;
+            } else {
+              r += (Math.random() - 0.5) * noiseScale;
+              g += (Math.random() - 0.5) * noiseScale;
+              b += (Math.random() - 0.5) * noiseScale;
             }
           }
 
@@ -1603,11 +1706,23 @@
     renderCensorOverlay();
   }
 
-  function updatePlayheads() {
-    const pct = duration ? (video.currentTime / duration) * 100 : 0;
-    rulerPlayhead.style.left = pct + '%';
-    Object.values(lanePlayheads).forEach(ph => { ph.style.left = pct + '%'; });
-    timeInfo.textContent = `${video.currentTime.toFixed(2)} / ${duration.toFixed(2)}s`;
+  let lastPctStr = '';
+  let lastTimeStr = '';
+
+  function updatePlayheads(overrideTime = null) {
+    const t = overrideTime !== null ? overrideTime : video.currentTime;
+    const pct = duration ? (t / duration) * 100 : 0;
+    const pctStr = pct.toFixed(3) + '%';
+    if (pctStr !== lastPctStr) {
+      lastPctStr = pctStr;
+      rulerPlayhead.style.left = pctStr;
+      Object.values(lanePlayheads).forEach(ph => { ph.style.left = pctStr; });
+    }
+    const tStr = `${t.toFixed(2)} / ${duration.toFixed(2)}s`;
+    if (tStr !== lastTimeStr) {
+      lastTimeStr = tStr;
+      timeInfo.textContent = tStr;
+    }
   }
 
   function tick() {
@@ -1624,16 +1739,45 @@
 
   function loadFile(file) {
     if (!file) return;
-    const url = URL.createObjectURL(file);
-    video.src = url;
+    if (currentObjectUrl) {
+      URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = null;
+    }
+    currentObjectUrl = URL.createObjectURL(file);
+    video.src = currentObjectUrl;
+    lastRenderedVideoTime = -1;
+    pendingSeekTime = null;
     fileInfo.textContent = file.name;
     dropHint.classList.add('hidden');
   }
 
+  video.addEventListener('seeked', () => {
+    renderFrame(true);
+    if (pendingSeekTime !== null) {
+      const next = pendingSeekTime;
+      pendingSeekTime = null;
+      if (Math.abs(video.currentTime - next) > 0.001) {
+        video.currentTime = next;
+      }
+    }
+  });
+
+  function requestSeek(t) {
+    updatePlayheads(t);
+    if (video.seeking) {
+      pendingSeekTime = t;
+      return;
+    }
+    pendingSeekTime = null;
+    video.currentTime = t;
+  }
+
   video.addEventListener('loadedmetadata', () => {
     duration = video.duration || 0;
-    outCanvas.width = video.videoWidth || 640;
-    outCanvas.height = video.videoHeight || 360;
+    const size = getPreviewSize(video.videoWidth || 640, video.videoHeight || 360);
+    outCanvas.width = size.w;
+    outCanvas.height = size.h;
+    fitPreviewCanvas();
     playBtn.disabled = false;
     muteBtn.disabled = false;
     exportBtn.disabled = false;
@@ -1652,14 +1796,12 @@
     }
   });
 
-  // Scrubbing ruler
+  // Scrubbing ruler (coalesced seeks so massive files never choke the decoder)
   const scrubAt = clientX => {
     if (!duration) return;
     const rect = rulerTrack.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    video.currentTime = ratio * duration;
-    updatePlayheads();
-    renderFrame(true);
+    requestSeek(ratio * duration);
   };
 
   rulerTrack.addEventListener('mousedown', e => {
@@ -1758,10 +1900,13 @@
       exportBtn.textContent = 'export';
       exportStatus.textContent = '';
       const blob = new Blob(recordedChunks, { type: 'video/webm' });
+      const dlUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
+      a.href = dlUrl;
       a.download = 'output.webm';
       a.click();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 10000);
+      renderFrame(true);
     };
 
     video.currentTime = 0;
@@ -1806,6 +1951,7 @@
 
   buildLanes();
   updateTimelineZoom();
+  fitPreviewCanvas();
   requestAnimationFrame(tick);
 })();
 </script>
