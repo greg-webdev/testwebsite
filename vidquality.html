@@ -134,7 +134,28 @@
     outline-offset: -8px;
   }
 
+  canvas#bgCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: blur(36px) brightness(0.3) saturate(1.25);
+    transform: scale(1.18) translateZ(0);
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    will-change: opacity;
+  }
+
+  canvas#bgCanvas.active {
+    opacity: 1;
+  }
+
   canvas#outCanvas {
+    position: relative;
+    z-index: 1;
     max-width: 100%;
     max-height: 100%;
     background: #000000;
@@ -232,12 +253,29 @@
     overflow: hidden;
   }
 
+  .timeline-scroll {
+    flex: 1;
+    overflow: auto;
+    position: relative;
+    --timeline-w: 100%;
+    scroll-behavior: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    will-change: scroll-position;
+    transform: translateZ(0);
+  }
+
   .ruler-row {
     display: flex;
     height: 22px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
-    flex-shrink: 0;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    min-width: 100%;
+    width: max-content;
+    will-change: transform;
   }
 
   .ruler-label {
@@ -249,19 +287,24 @@
     justify-content: space-between;
     padding: 0 8px;
     color: var(--text-dim);
+    background: var(--panel);
+    position: sticky;
+    left: 0;
+    z-index: 35;
+    will-change: transform;
   }
 
   .ruler-track {
     position: relative;
-    flex: 1;
+    width: var(--timeline-w, 100%);
+    flex-shrink: 0;
     cursor: pointer;
     overflow: hidden;
   }
 
   .lanes-scroll {
-    flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
+    min-width: 100%;
+    width: max-content;
     position: relative;
   }
 
@@ -269,6 +312,7 @@
     display: flex;
     height: 26px;
     border-bottom: 1px solid var(--border);
+    contain: layout style;
   }
 
   .lane-header {
@@ -281,6 +325,10 @@
     justify-content: space-between;
     padding: 0 6px 0 8px;
     gap: 4px;
+    position: sticky;
+    left: 0;
+    z-index: 20;
+    will-change: transform;
   }
 
   .lane-name {
@@ -301,7 +349,8 @@
 
   .lane-track {
     position: relative;
-    flex: 1;
+    width: var(--timeline-w, 100%);
+    flex-shrink: 0;
     background: var(--bg);
     cursor: crosshair;
   }
@@ -495,6 +544,7 @@
   </div>
 
   <div class="stage" id="stage">
+    <canvas id="bgCanvas" width="32" height="18" aria-hidden="true"></canvas>
     <canvas id="outCanvas" width="640" height="360"></canvas>
     <div class="censor-overlay" id="censorOverlay"></div>
     <div class="drop-hint" id="dropHint">drop video or click to load</div>
@@ -513,16 +563,18 @@
   </div>
 
   <div class="timeline-wrap">
-    <div class="ruler-row">
-      <div class="ruler-label">
-        <span>stream</span>
-        <span>default</span>
+    <div class="timeline-scroll" id="timelineScroll">
+      <div class="ruler-row">
+        <div class="ruler-label">
+          <span>stream</span>
+          <span id="zoomLabel">100%</span>
+        </div>
+        <div class="ruler-track" id="rulerTrack">
+          <div class="playhead" id="rulerPlayhead" style="left:0%"></div>
+        </div>
       </div>
-      <div class="ruler-track" id="rulerTrack">
-        <div class="playhead" id="rulerPlayhead" style="left:0%"></div>
-      </div>
+      <div class="lanes-scroll" id="lanesScroll"></div>
     </div>
-    <div class="lanes-scroll" id="lanesScroll"></div>
   </div>
 </div>
 
@@ -587,6 +639,8 @@
   const video = document.getElementById('srcVideo');
   const outCanvas = document.getElementById('outCanvas');
   const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+  const bgCanvas = document.getElementById('bgCanvas');
+  const bgCtx = bgCanvas.getContext('2d', { alpha: false });
   const workCanvas = document.createElement('canvas');
   const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
   const censorCanvas = document.createElement('canvas');
@@ -605,10 +659,127 @@
   const fileInfo = document.getElementById('fileInfo');
   const timeInfo = document.getElementById('timeInfo');
   const exportStatus = document.getElementById('exportStatus');
+  const timelineScroll = document.getElementById('timelineScroll');
+  const zoomLabel = document.getElementById('zoomLabel');
   const rulerTrack = document.getElementById('rulerTrack');
   const rulerPlayhead = document.getElementById('rulerPlayhead');
   const lanesScroll = document.getElementById('lanesScroll');
   const ctxMenu = document.getElementById('ctxMenu');
+
+  const HEADER_W = 158;
+  const MIN_ZOOM = 0.05;
+  const MAX_ZOOM = 20;
+  let timelineZoom = 1;
+  let targetZoom = 1;
+  let zoomAnchorX = 0;
+  let zoomRafId = null;
+  let lastRulerStep = null;
+  let pendingScrollX = 0;
+  let scrollRafId = null;
+  let lastBgStamp = 0;
+
+  function getTrackViewportW() {
+    return Math.max(100, timelineScroll.clientWidth - HEADER_W);
+  }
+
+  function updateTimelineZoom() {
+    const trackW = Math.max(20, Math.round(getTrackViewportW() * timelineZoom));
+    timelineScroll.style.setProperty('--timeline-w', trackW + 'px');
+    if (zoomLabel) zoomLabel.textContent = Math.round(timelineZoom * 100) + '%';
+    return trackW;
+  }
+
+  function applyZoomFrame() {
+    zoomRafId = null;
+    const diff = targetZoom - timelineZoom;
+    const prevZoom = timelineZoom;
+    if (Math.abs(diff) < Math.max(0.0005, targetZoom * 0.004)) {
+      timelineZoom = targetZoom;
+    } else {
+      timelineZoom = prevZoom + diff * 0.35;
+      zoomRafId = requestAnimationFrame(applyZoomFrame);
+    }
+
+    const oldTrackW = Math.max(20, getTrackViewportW() * prevZoom);
+    const ratio = (timelineScroll.scrollLeft + zoomAnchorX) / oldTrackW;
+
+    const newTrackW = updateTimelineZoom();
+    timelineScroll.scrollLeft = Math.max(0, ratio * newTrackW - zoomAnchorX);
+
+    if (duration) {
+      const step = computeRulerStep(newTrackW);
+      if (step !== lastRulerStep) renderRuler();
+    }
+  }
+
+  function flushScrollX() {
+    scrollRafId = null;
+    if (pendingScrollX !== 0) {
+      timelineScroll.scrollLeft = Math.max(0, timelineScroll.scrollLeft + pendingScrollX);
+      pendingScrollX = 0;
+    }
+  }
+
+  function startEdgeAutoScroll(getClientX, onScrolled) {
+    let rafId = null;
+    const step = () => {
+      const x = getClientX();
+      if (x !== null) {
+        const sRect = timelineScroll.getBoundingClientRect();
+        const leftEdge = sRect.left + HEADER_W;
+        const rightEdge = sRect.right;
+        const zone = 40;
+        let dx = 0;
+        if (x < leftEdge + zone) {
+          dx = -Math.max(2, Math.ceil(((leftEdge + zone - x) / zone) * 14));
+        } else if (x > rightEdge - zone) {
+          dx = Math.max(2, Math.ceil(((x - (rightEdge - zone)) / zone) * 14));
+        }
+        if (dx !== 0) {
+          const prev = timelineScroll.scrollLeft;
+          timelineScroll.scrollLeft = Math.max(0, prev + dx);
+          if (timelineScroll.scrollLeft !== prev) onScrolled();
+        }
+      }
+      rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }
+
+  timelineScroll.addEventListener('wheel', e => {
+    const modeScale = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 320 : 1;
+
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const dy = e.deltaY * modeScale;
+      const factor = Math.exp(-dy * 0.0022);
+      targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, targetZoom * factor));
+
+      const rect = timelineScroll.getBoundingClientRect();
+      zoomAnchorX = Math.max(0, e.clientX - rect.left - HEADER_W);
+
+      if (zoomRafId === null) {
+        zoomRafId = requestAnimationFrame(applyZoomFrame);
+      }
+      return;
+    }
+
+    if (e.shiftKey) {
+      e.preventDefault();
+      const raw = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      pendingScrollX += raw * modeScale;
+      if (scrollRafId === null) {
+        scrollRafId = requestAnimationFrame(flushScrollX);
+      }
+    }
+  }, { passive: false });
+
+  window.addEventListener('contextmenu', e => {
+    e.preventDefault();
+  });
 
   // Build lanes
   const laneTrackEls = {};
@@ -688,17 +859,31 @@
     return Math.round(v) + eff.unit;
   }
 
+  function computeRulerStep(trackW) {
+    const pxPerSec = trackW / Math.max(0.001, duration);
+    const niceSteps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 3600];
+    return niceSteps.find(s => s * pxPerSec >= 55) || 3600;
+  }
+
   function renderRuler() {
     rulerTrack.querySelectorAll('.tick').forEach(el => el.remove());
-    if (!duration) return;
-    const steps = duration > 60 ? 10 : duration > 20 ? 5 : duration > 8 ? 2 : 1;
-    for (let t = 0; t <= duration; t += steps) {
+    if (!duration) {
+      lastRulerStep = null;
+      return;
+    }
+    const trackW = Math.max(20, getTrackViewportW() * timelineZoom);
+    const step = computeRulerStep(trackW);
+    lastRulerStep = step;
+    const decimals = step < 1 ? 1 : 0;
+    const frag = document.createDocumentFragment();
+    for (let t = 0; t <= duration + 1e-6; t += step) {
       const tick = document.createElement('div');
       tick.className = 'tick';
       tick.style.left = (t / duration) * 100 + '%';
-      tick.textContent = t + 's';
-      rulerTrack.appendChild(tick);
+      tick.textContent = t.toFixed(decimals) + 's';
+      frag.appendChild(tick);
     }
+    rulerTrack.appendChild(frag);
   }
 
   function addClip(key, startTime) {
@@ -791,13 +976,15 @@
         renderCensorOverlay();
         closeCtxMenu();
         const rect = track.getBoundingClientRect();
-        const initX = e.clientX;
+        const initOffsetX = e.clientX - rect.left;
         const initStart = clip.start;
         const initEnd = clip.end;
         const len = initEnd - initStart;
+        let lastClientX = e.clientX;
 
-        const onMove = ev => {
-          const dt = ((ev.clientX - initX) / rect.width) * duration;
+        const applyDrag = clientX => {
+          const curRect = track.getBoundingClientRect();
+          const dt = ((clientX - curRect.left) - initOffsetX) / Math.max(1, curRect.width) * duration;
           if (mode === 'move') {
             let ns = Math.max(0, Math.min(duration - len, initStart + dt));
             clip.start = Number(ns.toFixed(2));
@@ -812,7 +999,15 @@
           renderFrame(true);
         };
 
+        const stopAutoScroll = startEdgeAutoScroll(() => lastClientX, () => applyDrag(lastClientX));
+
+        const onMove = ev => {
+          lastClientX = ev.clientX;
+          applyDrag(lastClientX);
+        };
+
         const onUp = () => {
+          stopAutoScroll();
           window.removeEventListener('mousemove', onMove);
           window.removeEventListener('mouseup', onUp);
         };
@@ -1287,7 +1482,11 @@
     });
   }
 
-  window.addEventListener('resize', () => renderCensorOverlay());
+  window.addEventListener('resize', () => {
+    updateTimelineZoom();
+    renderRuler();
+    renderCensorOverlay();
+  });
 
   function renderFrame(force = false) {
     if (!video.videoWidth || !video.videoHeight) return;
@@ -1395,6 +1594,12 @@
       });
     }
 
+    if (force || now - lastBgStamp >= 66) {
+      lastBgStamp = now;
+      bgCtx.drawImage(outCanvas, 0, 0, bgCanvas.width, bgCanvas.height);
+      if (!bgCanvas.classList.contains('active')) bgCanvas.classList.add('active');
+    }
+
     renderCensorOverlay();
   }
 
@@ -1432,6 +1637,7 @@
     playBtn.disabled = false;
     muteBtn.disabled = false;
     exportBtn.disabled = false;
+    updateTimelineZoom();
     renderRuler();
     renderClips();
     updatePlayheads();
@@ -1447,10 +1653,10 @@
   });
 
   // Scrubbing ruler
-  const scrub = e => {
+  const scrubAt = clientX => {
     if (!duration) return;
     const rect = rulerTrack.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     video.currentTime = ratio * duration;
     updatePlayheads();
     renderFrame(true);
@@ -1458,9 +1664,15 @@
 
   rulerTrack.addEventListener('mousedown', e => {
     if (e.button !== 0 || !duration) return;
-    scrub(e);
-    const onMove = ev => scrub(ev);
+    let lastClientX = e.clientX;
+    scrubAt(lastClientX);
+    const stopAutoScroll = startEdgeAutoScroll(() => lastClientX, () => scrubAt(lastClientX));
+    const onMove = ev => {
+      lastClientX = ev.clientX;
+      scrubAt(lastClientX);
+    };
     const onUp = () => {
+      stopAutoScroll();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -1563,9 +1775,15 @@
     video.play();
   });
 
-  // Light-mode flashbang transition
+  // Light-mode flashbang transition (dark mode switches instantly)
   lightBtn.addEventListener('click', () => {
     if (lightBusy) return;
+    if (document.body.classList.contains('light')) {
+      document.body.classList.remove('light');
+      lightBtn.textContent = 'light mode';
+      lightConfirm = false;
+      return;
+    }
     if (!lightConfirm) {
       lightConfirm = true;
       lightBtn.textContent = 'are you sure?';
@@ -1576,8 +1794,8 @@
     setTimeout(() => {
       flashOverlay.style.transition = 'none';
       flashOverlay.style.opacity = '1';
-      document.body.classList.toggle('light');
-      lightBtn.textContent = document.body.classList.contains('light') ? 'dark mode' : 'light mode';
+      document.body.classList.add('light');
+      lightBtn.textContent = 'dark mode';
       setTimeout(() => {
         flashOverlay.style.transition = 'opacity 4s linear';
         flashOverlay.style.opacity = '0';
@@ -1587,6 +1805,7 @@
   });
 
   buildLanes();
+  updateTimelineZoom();
   requestAnimationFrame(tick);
 })();
 </script>
