@@ -4188,8 +4188,8 @@
   }
 
   function getPreviewSize(vw, vh) {
-    const maxW = isExporting ? vw : 1280;
-    const maxH = isExporting ? vh : 720;
+    const maxW = 1280;
+    const maxH = 720;
     if (vw <= maxW && vh <= maxH) return { w: vw, h: vh };
     const ratio = Math.min(maxW / vw, maxH / vh);
     return { w: Math.max(2, Math.round(vw * ratio)), h: Math.max(2, Math.round(vh * ratio)) };
@@ -4404,13 +4404,13 @@
       outCtx.restore();
     }
 
-    if (force || now - lastBgStamp >= 66) {
+    if (!isExporting && (force || now - lastBgStamp >= 66)) {
       lastBgStamp = now;
       bgCtx.drawImage(outCanvas, 0, 0, bgCanvas.width, bgCanvas.height);
       if (!bgCanvas.classList.contains('active')) bgCanvas.classList.add('active');
     }
 
-    renderCanvasOverlay();
+    if (!isExporting) renderCanvasOverlay();
   }
 
   // --- Playback Loop & Segment Skipping ---
@@ -4480,7 +4480,7 @@
       }
       renderFrame(false);
       syncAudioClips();
-      updatePlayheads();
+      if (!isExporting) updatePlayheads();
       if (isExporting) {
         const endT = videoSegments.length ? Math.max(...videoSegments.map(s => s.end)) : duration;
         const startT = videoSegments.length ? Math.min(...videoSegments.map(s => s.start)) : 0;
@@ -4914,26 +4914,236 @@
 
   // Export (silent background render with inline spinner + progress bar)
   function pickMimeForFormat(ext) {
+    // Prefer faster hardware-friendly codecs (H.264 / VP8) over slow software VP9
     const map = {
-      webm: ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'],
-      mp4:  ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=h264,aac', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'],
-      mkv:  ['video/x-matroska;codecs=avc1,opus', 'video/x-matroska', 'video/webm;codecs=vp9,opus', 'video/webm'],
-      mov:  ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'],
-      avi:  ['video/webm;codecs=vp9,opus', 'video/webm'],
-      gif:  ['video/webm;codecs=vp9,opus', 'video/webm']
+      webm: ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'],
+      mp4:  ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=h264,aac', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'],
+      mkv:  ['video/x-matroska;codecs=avc1,opus', 'video/x-matroska', 'video/webm;codecs=vp8,opus', 'video/webm'],
+      mov:  ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'],
+      avi:  ['video/webm;codecs=vp8,opus', 'video/webm'],
+      gif:  ['video/webm;codecs=vp8,opus', 'video/webm']
     };
     const list = map[ext] || map.webm;
     const found = list.find(m => MediaRecorder.isTypeSupported(m));
     return found || 'video/webm';
   }
 
+  // --- Fast Offline WebCodecs VP8 + Self-Contained EBML WebM Muxer (NO real-time playback!) ---
+  function ebmlVint(num) {
+    if (num < 0x7F) return new Uint8Array([0x80 | num]);
+    if (num < 0x3FFF) return new Uint8Array([0x40 | (num >> 8), num & 0xFF]);
+    if (num < 0x1FFFFF) return new Uint8Array([0x20 | (num >> 16), (num >> 8) & 0xFF, num & 0xFF]);
+    if (num < 0x0FFFFFFF) return new Uint8Array([0x10 | (num >> 24), (num >> 16) & 0xFF, (num >> 8) & 0xFF, num & 0xFF]);
+    return new Uint8Array([0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+  }
+  function ebmlUint(n) {
+    const out = [];
+    let v = Math.max(0, Math.floor(n));
+    do { out.unshift(v & 0xFF); v = Math.floor(v / 256); } while (v > 0);
+    return new Uint8Array(out);
+  }
+  function ebmlFloat64(n) {
+    const b = new ArrayBuffer(8);
+    new DataView(b).setFloat64(0, n, false);
+    return new Uint8Array(b);
+  }
+  function concatU8(arr) {
+    let total = 0;
+    for (const a of arr) total += a.length;
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const a of arr) { out.set(a, off); off += a.length; }
+    return out;
+  }
+  function ebmlEl(idBytes, payload) {
+    return concatU8([new Uint8Array(idBytes), ebmlVint(payload.length), payload]);
+  }
+  function createMiniWebMMuxer(width, height, durationMs) {
+    const ebmlHeader = ebmlEl([0x1A, 0x45, 0xDF, 0xA3], concatU8([
+      ebmlEl([0x42, 0x86], ebmlUint(1)),
+      ebmlEl([0x42, 0xF7], ebmlUint(1)),
+      ebmlEl([0x42, 0xF2], ebmlUint(4)),
+      ebmlEl([0x42, 0xF3], ebmlUint(8)),
+      ebmlEl([0x42, 0x82], new TextEncoder().encode('webm')),
+      ebmlEl([0x42, 0x87], ebmlUint(2)),
+      ebmlEl([0x42, 0x85], ebmlUint(2))
+    ]));
+    const info = ebmlEl([0x15, 0x49, 0xA9, 0x66], concatU8([
+      ebmlEl([0x2A, 0xD7, 0xB1], ebmlUint(1000000)),
+      ebmlEl([0x44, 0x89], ebmlFloat64(durationMs))
+    ]));
+    const tracks = ebmlEl([0x16, 0x54, 0xAE, 0x6B], ebmlEl([0xAE], concatU8([
+      ebmlEl([0xD7], ebmlUint(1)),
+      ebmlEl([0x73, 0xC5], ebmlUint(1)),
+      ebmlEl([0x83], ebmlUint(1)),
+      ebmlEl([0x86], new TextEncoder().encode('V_VP8')),
+      ebmlEl([0xE0], concatU8([
+        ebmlEl([0xB0], ebmlUint(width)),
+        ebmlEl([0xBA], ebmlUint(height))
+      ]))
+    ])));
+    const parts = [
+      ebmlHeader,
+      new Uint8Array([0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]),
+      info,
+      tracks
+    ];
+    let clusterTime = -1;
+    let clusterBlocks = [];
+    const flushCluster = () => {
+      if (!clusterBlocks.length) return;
+      const payload = concatU8([ebmlEl([0xE7], ebmlUint(clusterTime)), ...clusterBlocks]);
+      parts.push(ebmlEl([0x1F, 0x43, 0xB6, 0x75], payload));
+      clusterBlocks = [];
+    };
+    return {
+      addChunk(data, isKey, timestampUs) {
+        const ms = Math.max(0, Math.round(timestampUs / 1000));
+        if (clusterTime < 0 || (isKey && ms - clusterTime >= 1000) || ms - clusterTime > 30000) {
+          flushCluster();
+          clusterTime = ms;
+        }
+        const rel = ms - clusterTime;
+        const header = new Uint8Array([0x81, (rel >> 8) & 0xFF, rel & 0xFF, isKey ? 0x80 : 0x00]);
+        clusterBlocks.push(ebmlEl([0xA3], concatU8([header, data])));
+      },
+      finalize() {
+        flushCluster();
+        return new Blob(parts, { type: 'video/webm' });
+      }
+    };
+  }
+
+  let exportCancelFlag = false;
+
+  async function exportOfflineWebCodecs(ext) {
+    const startAt = videoSegments.length ? Math.min(...videoSegments.map(s => s.start)) : 0;
+    const endAt = Math.max(startAt + 0.1, getContentEnd());
+    const stateAtStart = evaluateEffects(startAt);
+    const fps = Math.max(10, Math.min(30, Math.round(stateAtStart.fpsCap.val || 30)));
+    const targetBps = Math.max(30000, Math.round((stateAtStart.targetKbps || stateAtStart.bitrate.val) * 1000));
+    const size = getPreviewSize(video.videoWidth || outCanvas.width || 640, video.videoHeight || outCanvas.height || 360);
+    // VP8 requires even dimensions
+    const vw = Math.max(2, size.w & ~1);
+    const vh = Math.max(2, size.h & ~1);
+    outCanvas.width = vw; outCanvas.height = vh;
+
+    const muxer = createMiniWebMMuxer(vw, vh, (endAt - startAt) * 1000);
+    const encoder = new VideoEncoder({
+      output: (chunk) => {
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        muxer.addChunk(data, chunk.type === 'key', chunk.timestamp);
+      },
+      error: (err) => { console.error(err); exportCancelFlag = true; }
+    });
+    encoder.configure({ codec: 'vp8', width: vw, height: vh, bitrate: targetBps, framerate: fps });
+
+    const prevTime = timelineTime;
+    const prevMuted = video.muted;
+    video.pause();
+    video.muted = true;
+    isExporting = true;
+    isPlaying = false;
+    exportCancelFlag = false;
+    renderCanvasOverlay();
+    if (exportProgress) exportProgress.classList.remove('hidden');
+    if (exportFill) exportFill.style.width = '0%';
+    exportStatus.textContent = '0%';
+    exportBtn.textContent = 'cancel';
+
+    const seekOnce = t => new Promise(resolve => {
+      if (Math.abs(video.currentTime - t) < 0.02 && video.readyState >= 2) { resolve(); return; }
+      let done = false;
+      const fin = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(tm);
+        video.removeEventListener('seeked', fin);
+        resolve();
+      };
+      const tm = setTimeout(fin, 400);
+      video.addEventListener('seeked', fin);
+      video.currentTime = t;
+    });
+
+    const totalFrames = Math.max(1, Math.ceil((endAt - startAt) * fps));
+    const frameDurUs = Math.round(1e6 / fps);
+    for (let i = 0; i < totalFrames; i++) {
+      if (exportCancelFlag) break;
+      const tlT = startAt + i / fps;
+      timelineTime = tlT;
+      const seg = getActiveSegment(tlT);
+      if (seg && video.src) {
+        await seekOnce(getMappedSourceTime(seg, tlT));
+      }
+      renderFrame(true);
+      const vf = new VideoFrame(outCanvas, { timestamp: i * frameDurUs, duration: frameDurUs });
+      encoder.encode(vf, { keyFrame: i % (fps * 2) === 0 });
+      vf.close();
+
+      if (encoder.encodeQueueSize > 8) {
+        await encoder.flush();
+      }
+      if (i % 2 === 0 || i === totalFrames - 1) {
+        const pct = Math.min(100, Math.round(((i + 1) / totalFrames) * 100));
+        if (exportFill) exportFill.style.width = pct + '%';
+        exportStatus.textContent = `${pct}%`;
+        await new Promise(r => setTimeout(r, 0));
+      }
+    }
+
+    await encoder.flush();
+    encoder.close();
+
+    isExporting = false;
+    timelineTime = prevTime;
+    video.muted = prevMuted;
+    exportBtn.textContent = 'export';
+    if (exportProgress) exportProgress.classList.add('hidden');
+    if (exportFill) exportFill.style.width = '0%';
+    exportStatus.textContent = '';
+
+    if (!exportCancelFlag) {
+      const blob = muxer.finalize();
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = dlUrl;
+      const base = (projectNameLabel.textContent || 'output').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+      a.download = `${base}.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 10000);
+      flashSaveStatus('saved .webm');
+    } else {
+      flashSaveStatus('cancelled');
+    }
+    fitPreviewCanvas();
+    updatePlayheads();
+    renderFrame(true);
+  }
+
   exportBtn.addEventListener('click', () => {
-    if (!duration || !videoSegments.length) return;
-    if (isExporting && recorder && recorder.state !== 'inactive') { recorder.stop(); return; }
+    if (!duration && !clips.length && !videoSegments.length) return;
+    if (isExporting) {
+      exportCancelFlag = true;
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+      return;
+    }
 
     const ext = (exportFormat && exportFormat.value) || 'webm';
+    if (typeof VideoEncoder === 'function' && typeof VideoFrame === 'function') {
+      exportOfflineWebCodecs(ext).catch(() => {
+        isExporting = false;
+        exportBtn.textContent = 'export';
+        if (exportProgress) exportProgress.classList.add('hidden');
+        flashSaveStatus('export failed');
+      });
+      return;
+    }
+
+    // Fallback: MediaRecorder when WebCodecs is unavailable
     const mimeType = pickMimeForFormat(ext);
-    const startAt = videoSegments[0].start;
+    const startAt = videoSegments.length ? videoSegments[0].start : 0;
     const stateAtStart = evaluateEffects(startAt);
     const targetBps = Math.max(30000, Math.round((stateAtStart.targetKbps || stateAtStart.bitrate.val) * 1000));
     const canvasStream = outCanvas.captureStream(Math.max(1, Math.min(60, stateAtStart.fpsCap.val)));
@@ -4975,12 +5185,10 @@
       a.download = `${base}.${finalExt}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(dlUrl), 10000);
-      if (finalExt !== ext) flashSaveStatus(`saved .${finalExt}`);
-      else flashSaveStatus(`saved .${finalExt}`);
+      flashSaveStatus(`saved .${finalExt}`);
       renderFrame(true);
     };
 
-    // Hide visual playback flicker and silence audio during export
     video.muted = true;
     video.currentTime = startAt;
     isExporting = true; isPlaying = true;
@@ -4990,7 +5198,7 @@
     if (exportFill) exportFill.style.width = '0%';
     exportStatus.textContent = '0%';
     exportBtn.textContent = 'cancel';
-    recorder.start(100);
+    recorder.start(1000);
     video.play().catch(() => {});
   });
 
