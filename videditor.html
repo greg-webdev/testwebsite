@@ -4216,16 +4216,17 @@
       workCanvas.width = sw; workCanvas.height = sh;
     }
 
+    const fp = [];
+    if (state.saturation.val !== 100) fp.push(`saturate(${Math.max(0, state.saturation.val)}%)`);
+    if (state.contrast.val !== 100) fp.push(`contrast(${Math.max(0, state.contrast.val)}%)`);
+    if (state.brightness.val !== 100) fp.push(`brightness(${Math.max(0, state.brightness.val)}%)`);
+    if (state.hue.val !== 0) fp.push(`hue-rotate(${state.hue.val}deg)`);
+    if (state.invert.val > 0) fp.push(`invert(${Math.max(0, Math.min(100, state.invert.val))}%)`);
+    if (state.sepia.val > 0) fp.push(`sepia(${Math.max(0, Math.min(100, state.sepia.val))}%)`);
+    if (state.blur.val > 0) fp.push(`blur(${Math.max(0, Math.min(250, state.blur.val))}px)`);
+    const filterStr = fp.length ? fp.join(' ') : 'none';
+
     if (hasVideoFrame) {
-      const fp = [];
-      if (state.saturation.val !== 100) fp.push(`saturate(${Math.max(0, state.saturation.val)}%)`);
-      if (state.contrast.val !== 100) fp.push(`contrast(${Math.max(0, state.contrast.val)}%)`);
-      if (state.brightness.val !== 100) fp.push(`brightness(${Math.max(0, state.brightness.val)}%)`);
-      if (state.hue.val !== 0) fp.push(`hue-rotate(${state.hue.val}deg)`);
-      if (state.invert.val > 0) fp.push(`invert(${Math.max(0, Math.min(100, state.invert.val))}%)`);
-      if (state.sepia.val > 0) fp.push(`sepia(${Math.max(0, Math.min(100, state.sepia.val))}%)`);
-      if (state.blur.val > 0) fp.push(`blur(${Math.max(0, Math.min(250, state.blur.val))}px)`);
-      const filterStr = fp.length ? fp.join(' ') : 'none';
       workCtx.filter = filterStr;
       workCtx.drawImage(video, 0, 0, sw, sh);
       if (filterStr !== 'none') workCtx.filter = 'none';
@@ -4256,6 +4257,15 @@
       // No active video segment (gap or past end of video): render clean black screen
       outCtx.fillStyle = '#000000';
       outCtx.fillRect(0, 0, vw, vh);
+    }
+
+    // Draw image overlays BEFORE pixel/post effects so ALL effects apply to images too
+    if (state.image && state.image.active && state.image.active.length) {
+      outCtx.save();
+      if (filterStr !== 'none') outCtx.filter = filterStr;
+      state.image.active.forEach(({ clip, val, x, y, rotate }) => applyImageOverlay(clip, val, vw, vh, x, y, rotate));
+      outCtx.filter = 'none';
+      outCtx.restore();
     }
 
     const posterizeLvl = Math.round(state.posterize.val);
@@ -4328,9 +4338,6 @@
       outCtx.fillRect(0, 0, vw, vh);
     }
 
-    if (state.image && state.image.active) {
-      state.image.active.forEach(({ clip, val, x, y, rotate }) => applyImageOverlay(clip, val, vw, vh, x, y, rotate));
-    }
     if (state.censor && state.censor.active) {
       state.censor.active.forEach(({ clip, val, x, y, rotate }) => applyCensorBar(clip, val, vw, vh, x, y, rotate));
     }
