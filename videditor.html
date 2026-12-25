@@ -4362,6 +4362,8 @@
     const isMod = (e.ctrlKey || e.metaKey) && !e.altKey;
 
     if (isMod && k === 'h') { e.preventDefault(); e.stopPropagation(); saveAndGoHome(); return; }
+    if (isMod && k === 'r') { e.preventDefault(); e.stopPropagation(); saveAndRun('saving & reloading...', () => location.reload()); return; }
+    if (isMod && k === 'w') { e.preventDefault(); e.stopPropagation(); saveAndRun('saving & closing...', () => window.close()); return; }
     if (isMod && k === 'c') { e.preventDefault(); e.stopPropagation(); copySelected(); return; }
     if (isMod && k === 'v') { e.preventDefault(); e.stopPropagation(); pasteAtPlayhead(); return; }
     if (isMod && k === 'z' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); undo(); return; }
@@ -4900,12 +4902,12 @@
     homeOverlay.classList.remove('hidden');
   }
 
-  function saveAndGoHome() {
-    if (isSavingHome || !homeOverlay.classList.contains('hidden')) return;
+  function saveAndRun(label, onDone) {
+    if (isSavingHome) return;
     isSavingHome = true;
     saveCurrentProject(false);
     if (uploadRafId !== null) { cancelAnimationFrame(uploadRafId); uploadRafId = null; }
-    uploadLabel.textContent = 'saving...';
+    uploadLabel.textContent = label || 'saving...';
     uploadFill.style.width = '0%';
     uploadPct.textContent = '0%';
     uploadOverlay.classList.remove('hidden');
@@ -4918,10 +4920,15 @@
       else {
         uploadRafId = null; isSavingHome = false;
         uploadOverlay.classList.add('hidden');
-        openHomeMenu();
+        if (onDone) onDone();
       }
     };
     uploadRafId = requestAnimationFrame(step);
+  }
+
+  function saveAndGoHome() {
+    if (!homeOverlay.classList.contains('hidden')) return;
+    saveAndRun('saving...', openHomeMenu);
   }
 
   function createNewProjectAndOpen() {
@@ -4933,7 +4940,7 @@
     homeOverlay.classList.add('hidden');
   }
 
-  homeBtn.addEventListener('click', openHomeMenu);
+  homeBtn.addEventListener('click', saveAndGoHome);
   closeHomeBtn.addEventListener('click', () => { if (projects.length) homeOverlay.classList.add('hidden'); });
   newProjectBtn.addEventListener('click', createNewProjectAndOpen);
   emptyNewProjectBtn.addEventListener('click', createNewProjectAndOpen);
