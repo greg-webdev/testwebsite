@@ -501,6 +501,7 @@
   .clip.video-seg {
     background: var(--video-clip-bg);
     border-color: var(--video-clip-border);
+    min-width: 14px;
   }
 
   .clip.text-clip {
@@ -1182,6 +1183,7 @@
   let audioClipIdSeq = 1;
   const audioEls = new Map(); // clipId -> HTMLAudioElement (in-memory)
   let pendingAudioTrackId = null;
+  let pendingVideoTrackId = null;
   let filterLayers = [
     { id: 1, key: 'quality' },
     { id: 2, key: 'blur' },
@@ -1743,27 +1745,20 @@
     buildLanes(); renderClips(); updatePlayheads(); saveCurrentProject(false);
   }
 
-  function promptAddAudioClip(trackId) {
-    pendingAudioTrackId = trackId;
-    audioFileInput.click();
-  }
-
-  audioFileInput.addEventListener('change', e => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = '';
+  function addAudioFileToTrack(file, trackId, startTime = null) {
     if (!file) return;
-    const trackId = pendingAudioTrackId || (audioTracks[0] && audioTracks[0].id) || 1;
+    const tid = trackId || (audioTracks[0] && audioTracks[0].id) || 1;
     const url = URL.createObjectURL(file);
     const a = new Audio(url);
     a.preload = 'metadata';
     a.addEventListener('loadedmetadata', () => {
       pushHistory();
       const clipDur = Math.max(0.5, a.duration || 5);
-      const start = Math.max(0, video.currentTime || 0);
+      const start = Math.max(0, startTime !== null ? startTime : (video.currentTime || 0));
       const end = duration ? Math.min(duration, start + clipDur) : start + clipDur;
       const clip = {
         id: audioClipIdSeq++,
-        trackId,
+        trackId: tid,
         name: file.name,
         start: Number(start.toFixed(2)),
         end: Number(Math.max(start + 0.2, end).toFixed(2)),
@@ -1780,6 +1775,56 @@
       saveCurrentProject(false);
       flashSaveStatus('audio added');
     });
+  }
+
+  function promptAddAudioClip(trackId) {
+    pendingAudioTrackId = trackId;
+    audioFileInput.click();
+  }
+
+  function promptAddVideoToTrack(trackId) {
+    pendingVideoTrackId = trackId;
+    fileInput.click();
+  }
+
+  function splitSegmentAudio(seg) {
+    if (!seg) return;
+    pushHistory();
+    if (!audioTracks.length) {
+      audioTracks.push({ id: audioTrackIdSeq++, name: 'audio 1', muted: false });
+    }
+    const prevVol = seg.volume ?? 1;
+    seg.volume = 0;
+    const trackId = audioTracks[0].id;
+    const aClip = {
+      id: audioClipIdSeq++,
+      trackId,
+      name: (seg.name || (currentVideoMeta && currentVideoMeta.name) || 'video') + ' (audio)',
+      start: seg.start,
+      end: seg.end,
+      volume: prevVol > 0 ? prevVol : 1,
+      fadeIn: 0,
+      fadeOut: 0
+    };
+    audioClips.push(aClip);
+    if (video.src) {
+      const a = new Audio(video.src);
+      a.preload = 'metadata';
+      audioEls.set(aClip.id, a);
+    }
+    audioExpanded = true;
+    buildLanes();
+    renderClips();
+    updatePlayheads();
+    saveCurrentProject(false);
+    flashSaveStatus('split audio');
+  }
+
+  audioFileInput.addEventListener('change', e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    addAudioFileToTrack(file, pendingAudioTrackId);
   });
 
   function syncAudioClips() {
@@ -1962,6 +2007,10 @@
             vt.hidden = !vt.hidden;
             buildLanes(); renderClips(); updatePlayheads(); renderFrame(true);
           });
+          const addBtn = document.createElement('button');
+          addBtn.textContent = '+';
+          addBtn.title = 'add video file to track';
+          addBtn.addEventListener('click', () => promptAddVideoToTrack(vt.id));
           const cutBtn = document.createElement('button');
           cutBtn.textContent = 'cut';
           cutBtn.title = 'split at playhead (s)';
@@ -1972,8 +2021,17 @@
           rmBtn.disabled = videoTracks.length <= 1;
           rmBtn.addEventListener('click', () => removeVideoTrack(vt.id));
           val.textContent = `${videoSegments.filter(s => (s.trackId || 1) === vt.id).length}`;
-          header.append(name, val, visBtn, cutBtn, rmBtn);
-        }, vKey);
+          header.append(name, val, addBtn, visBtn, cutBtn, rmBtn);
+        }, vKey, null, (x, y) => {
+          ctxMenu.innerHTML = '';
+          const title = document.createElement('div'); title.className = 'ctx-title';
+          title.innerHTML = `<span>${vt.name || 'video'}</span>`;
+          ctxMenu.appendChild(title);
+          const btn = document.createElement('button'); btn.textContent = 'add video here'; btn.style.textAlign = 'left';
+          btn.addEventListener('click', () => { promptAddVideoToTrack(vt.id); closeCtxMenu(); });
+          ctxMenu.appendChild(btn);
+          positionCtxMenu(x, y);
+        });
         laneTrackEls[vKey] = obj.track;
         laneValEls[vKey] = obj.val;
         lanePlayheads[vKey] = obj.ph;
@@ -2034,7 +2092,16 @@
           rmBtn.disabled = audioTracks.length <= 1;
           rmBtn.addEventListener('click', () => removeAudioTrack(at.id));
           header.append(name, val, mBtn, addBtn, rmBtn);
-        }, aKey);
+        }, aKey, null, (x, y) => {
+          ctxMenu.innerHTML = '';
+          const title = document.createElement('div'); title.className = 'ctx-title';
+          title.innerHTML = `<span>${at.name || 'audio'}</span>`;
+          ctxMenu.appendChild(title);
+          const btn = document.createElement('button'); btn.textContent = 'add audio here'; btn.style.textAlign = 'left';
+          btn.addEventListener('click', () => { promptAddAudioClip(at.id); closeCtxMenu(); });
+          ctxMenu.appendChild(btn);
+          positionCtxMenu(x, y);
+        });
         laneTrackEls[aKey] = obj.track;
         laneValEls[aKey] = obj.val;
         lanePlayheads[aKey] = obj.ph;
@@ -2454,7 +2521,8 @@
         el.style.width = Math.max(((seg.end - seg.start) / duration) * 100, 0.5) + '%';
         const spdTxt = seg.speed !== 1 ? ` ${seg.speed}x` : '';
         const volTxt = seg.volume === 0 ? ' [muted]' : '';
-        el.textContent = `${(seg.end - seg.start).toFixed(1)}s${spdTxt}${volTxt}`;
+        const segName = seg.name ? seg.name + ' · ' : '';
+        el.textContent = `${segName}${(seg.end - seg.start).toFixed(1)}s${spdTxt}${volTxt}`;
 
         if (Array.isArray(seg.keyframes) && seg.keyframes.length) {
           seg.keyframes.forEach(kf => {
@@ -3010,6 +3078,9 @@
     const spBtn = document.createElement('button');
     spBtn.textContent = 'split';
     spBtn.addEventListener('click', () => { splitAtPlayhead(); closeCtxMenu(); });
+    const saBtn = document.createElement('button');
+    saBtn.textContent = 'split audio';
+    saBtn.addEventListener('click', () => { splitSegmentAudio(seg); closeCtxMenu(); });
     const cpBtn = document.createElement('button');
     cpBtn.textContent = 'copy';
     cpBtn.addEventListener('click', () => { copySelected(); closeCtxMenu(); });
@@ -3022,7 +3093,7 @@
     delBtn.className = 'danger';
     delBtn.disabled = videoSegments.length <= 1;
     delBtn.addEventListener('click', () => { deleteSelected(); closeCtxMenu(); });
-    acts.append(spBtn, cpBtn, psBtn, delBtn);
+    acts.append(spBtn, saBtn, cpBtn, psBtn, delBtn);
     ctxMenu.appendChild(acts);
 
     positionCtxMenu(x, y);
@@ -3968,9 +4039,25 @@
     if (defaults.bitrate === brEff.def || defaults.bitrate === 1200) defaults.bitrate = sourceKbps;
     if (laneValEls.bitrate) laneValEls.bitrate.textContent = formatVal(brEff, defaults.bitrate);
 
+    if (!videoTracks.length) {
+      videoTracks = [{ id: videoTrackIdSeq++, name: 'video 1', hidden: false }];
+    }
+    videoExpanded = true;
+    const targetTrackId = pendingVideoTrackId || videoTracks[0].id;
+    pendingVideoTrackId = null;
     if (!videoSegments.length && duration > 0) {
-      const vtId = (videoTracks[0] && videoTracks[0].id) || 1;
-      videoSegments = [{ id: segIdSeq++, trackId: vtId, start: 0, end: Number(duration.toFixed(2)), speed: 1, volume: 1 }];
+      videoSegments = [{
+        id: segIdSeq++,
+        trackId: targetTrackId,
+        name: currentVideoMeta ? currentVideoMeta.name : 'video',
+        start: 0,
+        end: Number(duration.toFixed(2)),
+        speed: 1,
+        volume: 1
+      }];
+    } else if (duration > 0) {
+      const validIds = new Set(videoTracks.map(t => t.id));
+      videoSegments.forEach(s => { if (!validIds.has(s.trackId)) s.trackId = targetTrackId; });
     }
 
     if (currentVideoMeta) {
@@ -4034,7 +4121,14 @@
   stage.addEventListener('drop', e => {
     e.preventDefault();
     stage.classList.remove('dragover');
-    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+    const f = e.dataTransfer.files[0];
+    if (!f) return;
+    if (f.type && f.type.startsWith('audio/')) {
+      if (!audioTracks.length) audioTracks.push({ id: audioTrackIdSeq++, name: 'audio 1', muted: false });
+      addAudioFileToTrack(f, audioTracks[0].id);
+    } else {
+      loadFile(f);
+    }
   });
 
   playBtn.addEventListener('click', () => {
