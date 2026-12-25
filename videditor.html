@@ -551,8 +551,14 @@
     background: #f5d66b;
     border: 1px solid #000000;
     transform: translate(-50%, -50%) rotate(45deg);
-    pointer-events: none;
-    z-index: 3;
+    pointer-events: auto;
+    cursor: pointer;
+    z-index: 4;
+  }
+
+  .kf-diamond.top {
+    top: 2px;
+    transform: translate(-50%, -50%) rotate(45deg);
   }
 
   .kf-section {
@@ -1118,7 +1124,8 @@
       { key: 'color',   label: 'color', type: 'color',  def: '#ffffff' },
       { key: 'bg',      label: 'box',   type: 'select', options: ['none', 'dark', 'light'], def: 'none' },
       { key: 'x',       label: 'x (%)', type: 'range',  min: 0, max: 100, step: 1, def: 50 },
-      { key: 'y',       label: 'y (%)', type: 'range',  min: 0, max: 100, step: 1, def: 82 }
+      { key: 'y',       label: 'y (%)', type: 'range',  min: 0, max: 100, step: 1, def: 82 },
+      { key: 'rotate',  label: 'rot °', type: 'range',  min: -180, max: 180, step: 1, def: 0 }
     ]},
     { key: 'censor',     label: 'censor',     min: 0,    max: 100,  step: 1,    def: 0,    unit: '%',    sub: [
       { key: 'style',    label: 'style',    type: 'select', options: ['black', 'blur', 'pixelated'], def: 'black' },
@@ -1126,7 +1133,8 @@
       { key: 'x',        label: 'x (%)',    type: 'range',  min: 0, max: 100, step: 1, def: 30 },
       { key: 'y',        label: 'y (%)',    type: 'range',  min: 0, max: 100, step: 1, def: 35 },
       { key: 'w',        label: 'w (%)',    type: 'range',  min: 1, max: 100, step: 1, def: 40 },
-      { key: 'h',        label: 'h (%)',    type: 'range',  min: 1, max: 100, step: 1, def: 20 }
+      { key: 'h',        label: 'h (%)',    type: 'range',  min: 1, max: 100, step: 1, def: 20 },
+      { key: 'rotate',   label: 'rot °',    type: 'range',  min: -180, max: 180, step: 1, def: 0 }
     ]},
     { key: 'quality',    label: 'quality',    min: 0.05, max: 1,    step: 0.01, def: 1,    unit: 'x',    sub: [{ key: 'pixelated', label: 'filter', type: 'select', options: ['pixelated', 'smooth'], def: 'pixelated' }] },
     { key: 'bitrate',    label: 'bitrate',    min: 30,   max: 4000, step: 10,   def: 1200, unit: 'kbps', sub: [] },
@@ -1453,15 +1461,15 @@
   function sampleKeyframes(clip, t) {
     const kfs = clip.keyframes;
     if (!Array.isArray(kfs) || kfs.length === 0) {
-      return { val: clip.value, x: clip.opts && clip.opts.x, y: clip.opts && clip.opts.y };
+      return { val: clip.value, x: clip.opts && clip.opts.x, y: clip.opts && clip.opts.y, rotate: clip.opts && clip.opts.rotate };
     }
     const len = Math.max(0.001, clip.end - clip.start);
     const u = Math.max(0, Math.min(1, (t - clip.start) / len));
     const sorted = [...kfs].sort((a, b) => a.t - b.t);
-    if (u <= sorted[0].t) return { val: sorted[0].val, x: sorted[0].x, y: sorted[0].y };
+    if (u <= sorted[0].t) return { val: sorted[0].val, x: sorted[0].x, y: sorted[0].y, rotate: sorted[0].rotate };
     if (u >= sorted[sorted.length - 1].t) {
       const last = sorted[sorted.length - 1];
-      return { val: last.val, x: last.x, y: last.y };
+      return { val: last.val, x: last.x, y: last.y, rotate: last.rotate };
     }
     for (let i = 0; i < sorted.length - 1; i++) {
       const a = sorted[i], b = sorted[i + 1];
@@ -1471,11 +1479,12 @@
         return {
           val: lerp(a.val, b.val),
           x: lerp(a.x, b.x),
-          y: lerp(a.y, b.y)
+          y: lerp(a.y, b.y),
+          rotate: lerp(a.rotate, b.rotate)
         };
       }
     }
-    return { val: clip.value, x: clip.opts && clip.opts.x, y: clip.opts && clip.opts.y };
+    return { val: clip.value, x: clip.opts && clip.opts.x, y: clip.opts && clip.opts.y, rotate: clip.opts && clip.opts.rotate };
   }
 
   // --- Timeline Zoom, Smooth Scroll & Edge Auto-scroll ---
@@ -1665,27 +1674,29 @@
   function sampleSegmentKeyframes(seg, t) {
     const kfs = seg.keyframes;
     if (!Array.isArray(kfs) || kfs.length === 0) {
-      return { speed: seg.speed || 1, volume: seg.volume ?? 1 };
+      return { speed: seg.speed || 1, volume: seg.volume ?? 1, rotate: Number(seg.rotate) || 0 };
     }
     const len = Math.max(0.001, seg.end - seg.start);
     const u = Math.max(0, Math.min(1, (t - seg.start) / len));
     const sorted = [...kfs].sort((a, b) => a.t - b.t);
-    if (u <= sorted[0].t) return { speed: sorted[0].speed, volume: sorted[0].volume };
+    if (u <= sorted[0].t) return { speed: sorted[0].speed, volume: sorted[0].volume, rotate: Number(sorted[0].rotate) || 0 };
     if (u >= sorted[sorted.length - 1].t) {
       const last = sorted[sorted.length - 1];
-      return { speed: last.speed, volume: last.volume };
+      return { speed: last.speed, volume: last.volume, rotate: Number(last.rotate) || 0 };
     }
     for (let i = 0; i < sorted.length - 1; i++) {
       const a = sorted[i], b = sorted[i + 1];
       if (u >= a.t && u <= b.t) {
         const f = b.t === a.t ? 0 : (u - a.t) / (b.t - a.t);
+        const ar = Number(a.rotate) || 0, br = Number(b.rotate) || 0;
         return {
           speed: a.speed + (b.speed - a.speed) * f,
-          volume: a.volume + (b.volume - a.volume) * f
+          volume: a.volume + (b.volume - a.volume) * f,
+          rotate: ar + (br - ar) * f
         };
       }
     }
-    return { speed: seg.speed || 1, volume: seg.volume ?? 1 };
+    return { speed: seg.speed || 1, volume: seg.volume ?? 1, rotate: Number(seg.rotate) || 0 };
   }
 
   // --- Build Lanes (Multi-track Video + Multi-track Audio + Multi-layer Text + Censor + Filters) ---
@@ -2487,6 +2498,25 @@
     return best;
   }
 
+  function appendKeyframeDiamonds(el, item, labelText, trackEl) {
+    if (!Array.isArray(item.keyframes) || !item.keyframes.length || !duration) return;
+    const trackW = (trackEl && trackEl.clientWidth) ? trackEl.clientWidth : Math.max(20, getTrackViewportW() * timelineZoom);
+    const clipW = Math.max(1, ((item.end - item.start) / duration) * trackW);
+    const textW = (String(labelText || '').length * 6.4) + 14;
+    item.keyframes.forEach(kf => {
+      const dm = document.createElement('div');
+      const kfX = kf.t * clipW;
+      dm.className = 'kf-diamond' + (kfX <= textW ? ' top' : '');
+      dm.style.left = Math.max(0, Math.min(100, kf.t * 100)) + '%';
+      dm.title = `keyframe @ ${(item.start + kf.t * (item.end - item.start)).toFixed(2)}s`;
+      dm.addEventListener('mousedown', e => {
+        e.stopPropagation();
+        requestSeek(item.start + kf.t * (item.end - item.start));
+      });
+      el.appendChild(dm);
+    });
+  }
+
   function renderClips() {
     // Render Video Segments across video tracks
     videoTracks.forEach(vt => {
@@ -2522,16 +2552,9 @@
         const spdTxt = seg.speed !== 1 ? ` ${seg.speed}x` : '';
         const volTxt = seg.volume === 0 ? ' [muted]' : '';
         const segName = seg.name ? seg.name + ' · ' : '';
-        el.textContent = `${segName}${(seg.end - seg.start).toFixed(1)}s${spdTxt}${volTxt}`;
-
-        if (Array.isArray(seg.keyframes) && seg.keyframes.length) {
-          seg.keyframes.forEach(kf => {
-            const dm = document.createElement('div');
-            dm.className = 'kf-diamond';
-            dm.style.left = Math.max(0, Math.min(100, kf.t * 100)) + '%';
-            el.appendChild(dm);
-          });
-        }
+        const segLabel = `${segName}${(seg.end - seg.start).toFixed(1)}s${spdTxt}${volTxt}`;
+        el.textContent = segLabel;
+        appendKeyframeDiamonds(el, seg, segLabel, trackEl);
 
         const hLeft = document.createElement('div');
         hLeft.className = 'clip-handle left';
@@ -2791,11 +2814,12 @@
         + (selectedType === 'clip' && selectedId === clip.id ? ' selected' : '');
       el.style.left = (clip.start / duration) * 100 + '%';
       el.style.width = Math.max(((clip.end - clip.start) / duration) * 100, 0.6) + '%';
-      el.textContent = clip.key === 'censor'
+      const clipLabel = clip.key === 'censor'
         ? `${clip.opts.style || 'black'} ${Math.round(clip.value)}%`
         : clip.key === 'text'
           ? (clip.opts.content || 'text')
           : formatVal(eff, clip.value);
+      el.textContent = clipLabel;
 
       if (clip.fadeIn > 0) {
         const fi = document.createElement('div');
@@ -2810,14 +2834,7 @@
         el.appendChild(fo);
       }
 
-      if (Array.isArray(clip.keyframes) && clip.keyframes.length) {
-        clip.keyframes.forEach(kf => {
-          const dm = document.createElement('div');
-          dm.className = 'kf-diamond';
-          dm.style.left = Math.max(0, Math.min(100, kf.t * 100)) + '%';
-          el.appendChild(dm);
-        });
-      }
+      appendKeyframeDiamonds(el, clip, clipLabel, track);
 
       const hLeft = document.createElement('div');
       hLeft.className = 'clip-handle left';
@@ -3016,7 +3033,19 @@
     volRow.append(volLbl, volRng, volNum);
     ctxMenu.appendChild(volRow);
 
-    // Video Segment Keyframes (speed + volume)
+    // Rotation (deg) — supports typing any angle (even 720, -360, etc.)
+    const rotRow = document.createElement('div');
+    rotRow.className = 'ctx-row';
+    const rotLbl = document.createElement('label');
+    rotLbl.textContent = 'rotate °';
+    const rotCtrl = createPowerControl({ min: -180, max: 180, step: 1 }, Number(seg.rotate) || 0, val => {
+      seg.rotate = val;
+      renderFrame(true);
+    });
+    rotRow.append(rotLbl, rotCtrl.wrap);
+    ctxMenu.appendChild(rotRow);
+
+    // Video Segment Keyframes (speed + volume + rotate)
     const kfSec = document.createElement('div');
     kfSec.className = 'kf-section';
     const kfHead = document.createElement('div');
@@ -3032,7 +3061,7 @@
       const len = Math.max(0.001, seg.end - seg.start);
       const u = Math.max(0, Math.min(1, (video.currentTime - seg.start) / len));
       const existingIdx = seg.keyframes.findIndex(k => Math.abs(k.t - u) < 0.02);
-      const entry = { t: Number(u.toFixed(3)), speed: seg.speed || 1, volume: seg.volume ?? 1 };
+      const entry = { t: Number(u.toFixed(3)), speed: seg.speed || 1, volume: seg.volume ?? 1, rotate: Number(seg.rotate) || 0 };
       if (existingIdx !== -1) seg.keyframes[existingIdx] = entry;
       else seg.keyframes.push(entry);
       seg.keyframes.sort((a, b) => a.t - b.t);
@@ -3049,7 +3078,7 @@
         const pill = document.createElement('span');
         pill.className = 'kf-pill';
         const sec = (seg.start + kf.t * (seg.end - seg.start)).toFixed(2);
-        pill.textContent = `◆ ${sec}s: ${kf.speed}x ${Math.round(kf.volume * 100)}%`;
+        pill.textContent = `◆ ${sec}s: ${kf.speed}x ${Math.round(kf.volume * 100)}%${(Number(kf.rotate) || 0) ? ` ${Math.round(kf.rotate)}°` : ''}`;
         pill.addEventListener('click', () => requestSeek(seg.start + kf.t * (seg.end - seg.start)));
         const rm = document.createElement('span');
         rm.className = 'kf-x';
@@ -3321,6 +3350,7 @@
       if (clip.key === 'censor' || clip.key === 'text') {
         entry.x = Number(clip.opts.x);
         entry.y = Number(clip.opts.y);
+        entry.rotate = Number(clip.opts.rotate) || 0;
       }
       if (existingIdx !== -1) clip.keyframes[existingIdx] = entry;
       else clip.keyframes.push(entry);
@@ -3340,7 +3370,8 @@
         pill.className = 'kf-pill';
         const sec = (clip.start + kf.t * (clip.end - clip.start)).toFixed(2);
         const pos = (typeof kf.x === 'number' && typeof kf.y === 'number') ? ` @${Math.round(kf.x)},${Math.round(kf.y)}` : '';
-        pill.textContent = `◆ ${sec}s: ${Math.round(kf.val * 100) / 100}${pos}`;
+        const rTxt = (Number(kf.rotate) || 0) ? ` ${Math.round(kf.rotate)}°` : '';
+        pill.textContent = `◆ ${sec}s: ${Math.round(kf.val * 100) / 100}${pos}${rTxt}`;
         pill.addEventListener('click', () => {
           requestSeek(clip.start + kf.t * (clip.end - clip.start));
         });
@@ -3439,7 +3470,8 @@
           clip: c,
           val: kf.val * Math.max(0, Math.min(1, w)),
           x: kf.x,
-          y: kf.y
+          y: kf.y,
+          rotate: kf.rotate
         });
       }
     }
@@ -3495,7 +3527,7 @@
     return state;
   }
 
-  function applyCensorBar(clip, val, vw, vh, overrideX, overrideY) {
+  function applyCensorBar(clip, val, vw, vh, overrideX, overrideY, overrideRot) {
     const opacity = Math.max(0, Math.min(1, val / 100));
     if (opacity <= 0) return;
     const opts = clip.opts || defaultOpts.censor;
@@ -3503,6 +3535,7 @@
     const strength = Math.max(1, Number(opts.strength || 14));
     const px = typeof overrideX === 'number' ? overrideX : (Number(opts.x) || 0);
     const py = typeof overrideY === 'number' ? overrideY : (Number(opts.y) || 0);
+    const rotDeg = typeof overrideRot === 'number' ? overrideRot : (Number(opts.rotate) || 0);
     const rx = Math.round((px / 100) * vw);
     const ry = Math.round((py / 100) * vh);
     const rw = Math.max(1, Math.round(((Number(opts.w) || 1) / 100) * vw));
@@ -3516,7 +3549,13 @@
       outCtx.save();
       outCtx.globalAlpha = opacity;
       outCtx.fillStyle = '#000000';
-      outCtx.fillRect(cx, cy, cw, ch);
+      if (rotDeg) {
+        outCtx.translate(cx + cw / 2, cy + ch / 2);
+        outCtx.rotate(rotDeg * Math.PI / 180);
+        outCtx.fillRect(-cw / 2, -ch / 2, cw, ch);
+      } else {
+        outCtx.fillRect(cx, cy, cw, ch);
+      }
       outCtx.restore();
     } else if (style === 'blur') {
       const blurPx = Math.max(1, strength * opacity);
@@ -3533,9 +3572,17 @@
       censorCtx.drawImage(outCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
       censorCtx.filter = 'none';
       outCtx.save();
-      outCtx.beginPath(); outCtx.rect(cx, cy, cw, ch); outCtx.clip();
-      outCtx.globalAlpha = opacity;
-      outCtx.drawImage(censorCanvas, cx - sx, cy - sy, cw, ch, cx, cy, cw, ch);
+      if (rotDeg) {
+        outCtx.translate(cx + cw / 2, cy + ch / 2);
+        outCtx.rotate(rotDeg * Math.PI / 180);
+        outCtx.beginPath(); outCtx.rect(-cw / 2, -ch / 2, cw, ch); outCtx.clip();
+        outCtx.globalAlpha = opacity;
+        outCtx.drawImage(censorCanvas, cx - sx, cy - sy, cw, ch, -cw / 2, -ch / 2, cw, ch);
+      } else {
+        outCtx.beginPath(); outCtx.rect(cx, cy, cw, ch); outCtx.clip();
+        outCtx.globalAlpha = opacity;
+        outCtx.drawImage(censorCanvas, cx - sx, cy - sy, cw, ch, cx, cy, cw, ch);
+      }
       outCtx.restore();
     } else if (style === 'pixelated') {
       const block = Math.max(2, Math.round(strength * Math.max(0.25, opacity)));
@@ -3547,15 +3594,24 @@
       censorCtx.clearRect(0, 0, pw, ph);
       censorCtx.drawImage(outCanvas, cx, cy, cw, ch, 0, 0, pw, ph);
       outCtx.save();
-      outCtx.beginPath(); outCtx.rect(cx, cy, cw, ch); outCtx.clip();
-      outCtx.imageSmoothingEnabled = false;
-      outCtx.globalAlpha = opacity;
-      outCtx.drawImage(censorCanvas, 0, 0, pw, ph, cx, cy, cw, ch);
+      if (rotDeg) {
+        outCtx.translate(cx + cw / 2, cy + ch / 2);
+        outCtx.rotate(rotDeg * Math.PI / 180);
+        outCtx.beginPath(); outCtx.rect(-cw / 2, -ch / 2, cw, ch); outCtx.clip();
+        outCtx.imageSmoothingEnabled = false;
+        outCtx.globalAlpha = opacity;
+        outCtx.drawImage(censorCanvas, 0, 0, pw, ph, -cw / 2, -ch / 2, cw, ch);
+      } else {
+        outCtx.beginPath(); outCtx.rect(cx, cy, cw, ch); outCtx.clip();
+        outCtx.imageSmoothingEnabled = false;
+        outCtx.globalAlpha = opacity;
+        outCtx.drawImage(censorCanvas, 0, 0, pw, ph, cx, cy, cw, ch);
+      }
       outCtx.restore();
     }
   }
 
-  function applyTextOverlay(clip, val, vw, vh, overrideX, overrideY) {
+  function applyTextOverlay(clip, val, vw, vh, overrideX, overrideY, overrideRot) {
     const opacity = Math.max(0, Math.min(1, val / 100));
     if (opacity <= 0) return;
     const opts = clip.opts || defaultOpts.text;
@@ -3564,9 +3620,12 @@
     const fontSize = Math.max(8, Math.round((Number(opts.size) || 42) * (vh / 720)));
     const x = ((typeof overrideX === 'number' ? overrideX : (Number(opts.x) ?? 50)) / 100) * vw;
     const y = ((typeof overrideY === 'number' ? overrideY : (Number(opts.y) ?? 82)) / 100) * vh;
+    const rotDeg = typeof overrideRot === 'number' ? overrideRot : (Number(opts.rotate) || 0);
 
     outCtx.save();
     outCtx.globalAlpha = opacity;
+    outCtx.translate(x, y);
+    if (rotDeg) outCtx.rotate(rotDeg * Math.PI / 180);
     outCtx.font = `bold ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
     outCtx.textAlign = 'center';
     outCtx.textBaseline = 'middle';
@@ -3576,14 +3635,14 @@
       const px = fontSize * 0.35;
       const py = fontSize * 0.2;
       outCtx.fillStyle = opts.bg === 'dark' ? 'rgba(0,0,0,0.72)' : 'rgba(255,255,255,0.82)';
-      outCtx.fillRect(x - m.width / 2 - px, y - fontSize / 2 - py, m.width + px * 2, fontSize + py * 2);
+      outCtx.fillRect(-m.width / 2 - px, -fontSize / 2 - py, m.width + px * 2, fontSize + py * 2);
     }
 
     outCtx.lineWidth = Math.max(2, fontSize * 0.08);
     outCtx.strokeStyle = 'rgba(0,0,0,0.85)';
-    if (opts.bg !== 'light') outCtx.strokeText(txt, x, y);
+    if (opts.bg !== 'light') outCtx.strokeText(txt, 0, 0);
     outCtx.fillStyle = opts.color || '#ffffff';
-    outCtx.fillText(txt, x, y);
+    outCtx.fillText(txt, 0, 0);
     outCtx.restore();
   }
 
@@ -3804,7 +3863,15 @@
 
     outCtx.imageSmoothingEnabled = state.quality.opts.pixelated !== 'pixelated';
     outCtx.clearRect(0, 0, vw, vh);
+    const activeSeg = getActiveSegment(curTime);
+    const segRot = activeSeg ? (sampleSegmentKeyframes(activeSeg, curTime).rotate || 0) : 0;
     const shakeAmt = Math.max(0, state.shake.val);
+    outCtx.save();
+    if (segRot) {
+      outCtx.translate(vw / 2, vh / 2);
+      outCtx.rotate(segRot * Math.PI / 180);
+      outCtx.translate(-vw / 2, -vh / 2);
+    }
     if (shakeAmt > 0) {
       const spd = Math.max(1, state.shake.opts.speed || 12);
       const t = curTime * spd;
@@ -3815,6 +3882,7 @@
     } else {
       outCtx.drawImage(workCanvas, 0, 0, vw, vh);
     }
+    outCtx.restore();
 
     const posterizeLvl = Math.round(state.posterize.val);
     const noiseAmt = state.noise.val;
@@ -3887,10 +3955,10 @@
     }
 
     if (state.censor && state.censor.active) {
-      state.censor.active.forEach(({ clip, val, x, y }) => applyCensorBar(clip, val, vw, vh, x, y));
+      state.censor.active.forEach(({ clip, val, x, y, rotate }) => applyCensorBar(clip, val, vw, vh, x, y, rotate));
     }
     if (state.text && state.text.active) {
-      state.text.active.forEach(({ clip, val, x, y }) => applyTextOverlay(clip, val, vw, vh, x, y));
+      state.text.active.forEach(({ clip, val, x, y, rotate }) => applyTextOverlay(clip, val, vw, vh, x, y, rotate));
     }
 
     if (force || now - lastBgStamp >= 66) {
