@@ -3897,7 +3897,7 @@
     return active;
   }
 
-  function evaluateEffects(t) {
+  function evaluateEffects(t, quiet = false) {
     const state = {};
     let targetResH = sourceResH || 720;
     let customKbps = null;
@@ -3914,7 +3914,7 @@
       if (eff.key === 'censor' || eff.key === 'text' || eff.key === 'image') {
         const active = getActiveMulti(eff.key, t);
         state[eff.key] = { val: active.length ? active[active.length - 1].val : 0, opts: defaultOpts[eff.key], active };
-        if (laneValEls[eff.key]) laneValEls[eff.key].textContent = active.length > 1 ? `${active.length}x` : formatVal(eff, state[eff.key].val);
+        if (!quiet && laneValEls[eff.key]) laneValEls[eff.key].textContent = active.length > 1 ? `${active.length}x` : formatVal(eff, state[eff.key].val);
         return;
       }
       let val = defaults[eff.key];
@@ -3932,11 +3932,13 @@
         }
       }
       state[eff.key] = { val, opts };
-      filterLayers.forEach(l => {
-        if (l.key === eff.key && laneValEls['L' + l.id]) {
-          laneValEls['L' + l.id].textContent = formatVal(eff, val);
-        }
-      });
+      if (!quiet) {
+        filterLayers.forEach(l => {
+          if (l.key === eff.key && laneValEls['L' + l.id]) {
+            laneValEls['L' + l.id].textContent = formatVal(eff, val);
+          }
+        });
+      }
     });
 
     state.targetResH = targetResH;
@@ -5283,7 +5285,11 @@
     exportBtn.disabled = true;
 
     const progresses = new Array(streamCount).fill(0);
-    const updateTotalPct = () => {
+    let lastPctStamp = 0;
+    const updateTotalPct = (force = false) => {
+      const now = performance.now();
+      if (!force && now - lastPctStamp < 150) return;
+      lastPctStamp = now;
       const avg = Math.round((progresses.reduce((a, b) => a + b, 0) / streamCount) * 100);
       if (exportFill) exportFill.style.width = avg + '%';
       exportStatus.textContent = `${avg}% (${streamCount}x)`;
@@ -5301,14 +5307,16 @@
 
       const cv = document.createElement('canvas');
       cv.width = vw; cv.height = vh;
-      const cx = cv.getContext('2d');
+      const cx = cv.getContext('2d', { alpha: false });
       const wk = document.createElement('canvas');
       wk.width = vw; wk.height = vh;
-      const wx = wk.getContext('2d');
+      const wx = wk.getContext('2d', { alpha: false });
 
       const chunks = [];
       let rec = null;
       let rafId = null;
+      let lastDraw = 0;
+      const frameIntervalMs = 1000 / Math.max(10, fps);
       const worker = { vid, rec: null };
       parallelWorkers.push(worker);
 
@@ -5316,7 +5324,7 @@
         if (rafId !== null) cancelAnimationFrame(rafId);
         try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch {}
         progresses[idx] = 1;
-        updateTotalPct();
+        updateTotalPct(true);
         resolve({ idx, blob, offsetMs: Math.round((cs - startAt) * 1000) });
       };
 
@@ -5334,44 +5342,52 @@
         rec.start(1000);
         vid.play().catch(() => {});
 
-        const drawLoop = () => {
+        const drawLoop = now => {
           if (exportCancelFlag) { if (rec && rec.state !== 'inactive') rec.stop(); return; }
-          const curT = vid.currentTime;
-          const p = Math.max(0, Math.min(1, (curT - cs) / Math.max(0.1, ce - cs)));
-          progresses[idx] = p;
-          updateTotalPct();
+          if (now - lastDraw >= frameIntervalMs) {
+            lastDraw = now;
+            const curT = vid.currentTime;
+            progresses[idx] = Math.max(0, Math.min(1, (curT - cs) / Math.max(0.1, ce - cs)));
+            updateTotalPct(false);
 
-          // Render frame + basic filters + overlays
-          const st = evaluateEffects(curT);
-          const fp = [];
-          if (st.saturation.val !== 100) fp.push(`saturate(${Math.max(0, st.saturation.val)}%)`);
-          if (st.contrast.val !== 100) fp.push(`contrast(${Math.max(0, st.contrast.val)}%)`);
-          if (st.brightness.val !== 100) fp.push(`brightness(${Math.max(0, st.brightness.val)}%)`);
-          if (st.hue.val !== 0) fp.push(`hue-rotate(${st.hue.val}deg)`);
-          if (st.invert.val > 0) fp.push(`invert(${Math.max(0, Math.min(100, st.invert.val))}%)`);
-          if (st.sepia.val > 0) fp.push(`sepia(${Math.max(0, Math.min(100, st.sepia.val))}%)`);
-          if (st.blur.val > 0) fp.push(`blur(${Math.max(0, Math.min(250, st.blur.val))}px)`);
-          const fStr = fp.length ? fp.join(' ') : 'none';
+            const st = evaluateEffects(curT, true);
+            const fp = [];
+            if (st.saturation.val !== 100) fp.push(`saturate(${Math.max(0, st.saturation.val)}%)`);
+            if (st.contrast.val !== 100) fp.push(`contrast(${Math.max(0, st.contrast.val)}%)`);
+            if (st.brightness.val !== 100) fp.push(`brightness(${Math.max(0, st.brightness.val)}%)`);
+            if (st.hue.val !== 0) fp.push(`hue-rotate(${st.hue.val}deg)`);
+            if (st.invert.val > 0) fp.push(`invert(${Math.max(0, Math.min(100, st.invert.val))}%)`);
+            if (st.sepia.val > 0) fp.push(`sepia(${Math.max(0, Math.min(100, st.sepia.val))}%)`);
+            if (st.blur.val > 0) fp.push(`blur(${Math.max(0, Math.min(250, st.blur.val))}px)`);
+            const fStr = fp.length ? fp.join(' ') : 'none';
 
-          const rr = Math.max(0.05, Math.min(1, (st.targetResH || sourceResH) / Math.max(1, sourceResH || vw)));
-          const qs = Math.max(0.05, Math.min(1, st.quality.val * rr));
-          const sw = Math.max(2, Math.round(vw * qs));
-          const sh = Math.max(2, Math.round(vh * qs));
-          if (wk.width !== sw || wk.height !== sh) { wk.width = sw; wk.height = sh; }
+            const rr = Math.max(0.05, Math.min(1, (st.targetResH || sourceResH) / Math.max(1, sourceResH || vw)));
+            const qs = Math.max(0.05, Math.min(1, st.quality.val * rr));
 
-          cx.fillStyle = '#000000';
-          cx.fillRect(0, 0, vw, vh);
-          if (vid.readyState >= 2) {
-            wx.filter = fStr;
-            wx.drawImage(vid, 0, 0, sw, sh);
-            if (fStr !== 'none') wx.filter = 'none';
-            cx.imageSmoothingEnabled = st.quality.opts.pixelated !== 'pixelated';
-            cx.drawImage(wk, 0, 0, vw, vh);
-          }
+            if (vid.readyState >= 2) {
+              if (qs >= 0.999) {
+                if (fStr !== 'none') cx.filter = fStr;
+                cx.drawImage(vid, 0, 0, vw, vh);
+                if (fStr !== 'none') cx.filter = 'none';
+              } else {
+                const sw = Math.max(2, Math.round(vw * qs));
+                const sh = Math.max(2, Math.round(vh * qs));
+                if (wk.width !== sw || wk.height !== sh) { wk.width = sw; wk.height = sh; }
+                if (fStr !== 'none') wx.filter = fStr;
+                wx.drawImage(vid, 0, 0, sw, sh);
+                if (fStr !== 'none') wx.filter = 'none';
+                cx.imageSmoothingEnabled = st.quality.opts.pixelated !== 'pixelated';
+                cx.drawImage(wk, 0, 0, vw, vh);
+              }
+            } else {
+              cx.fillStyle = '#000000';
+              cx.fillRect(0, 0, vw, vh);
+            }
 
-          if (curT >= ce || vid.ended) {
-            if (rec && rec.state !== 'inactive') rec.stop();
-            return;
+            if (curT >= ce || vid.ended) {
+              if (rec && rec.state !== 'inactive') rec.stop();
+              return;
+            }
           }
           rafId = requestAnimationFrame(drawLoop);
         };
