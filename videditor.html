@@ -2737,8 +2737,9 @@
       });
     }
 
-    // Render Effect / Overlay Clips
-    Object.values(laneTrackEls).forEach(track => {
+    // Render Effect / Overlay Clips (only clear T/C/L tracks so video/audio clips stay intact!)
+    Object.entries(laneTrackEls).forEach(([k, track]) => {
+      if (k.startsWith('V') || k.startsWith('A')) return;
       track.querySelectorAll('.clip').forEach(el => el.remove());
     });
     // Render summary pills when groups are collapsed
