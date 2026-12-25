@@ -985,6 +985,7 @@
       <button id="openBtn">open</button>
       <span class="status" id="fileInfo">no file</span>
       <input type="file" id="fileInput" accept="video/*">
+      <input type="file" id="audioFileInput" accept="audio/*">
       <input type="file" id="importProjectInput" accept="application/json,.json">
     </div>
     <span class="topbar-center" id="projectNameLabel">no project</span>
@@ -1169,8 +1170,18 @@
   const PRIMARY_KEYS = ['text', 'censor'];
   const FILTER_DEFS = EFFECTS.filter(e => !PRIMARY_KEYS.includes(e.key));
 
-  let videoSegments = []; // [{ id, start, end, speed, volume, keyframes }]
+  let videoTracks = [{ id: 1, name: 'video 1', hidden: false }];
+  let videoTrackIdSeq = 2;
+  let videoExpanded = true;
+  let videoSegments = []; // [{ id, trackId, start, end, speed, volume, keyframes }]
   let segIdSeq = 1;
+  let audioTracks = [{ id: 1, name: 'audio 1', muted: false }];
+  let audioTrackIdSeq = 2;
+  let audioExpanded = false;
+  let audioClips = []; // [{ id, trackId, name, start, end, volume, fadeIn, fadeOut }]
+  let audioClipIdSeq = 1;
+  const audioEls = new Map(); // clipId -> HTMLAudioElement (in-memory)
+  let pendingAudioTrackId = null;
   let filterLayers = [
     { id: 1, key: 'quality' },
     { id: 2, key: 'blur' },
@@ -1235,6 +1246,7 @@
   const uploadFill = document.getElementById('uploadFill');
   const uploadPct = document.getElementById('uploadPct');
   const fileInput = document.getElementById('fileInput');
+  const audioFileInput = document.getElementById('audioFileInput');
   const importProjectInput = document.getElementById('importProjectInput');
 
   const homeBtn = document.getElementById('homeBtn');
@@ -1294,8 +1306,14 @@
   // --- Undo / Redo ---
   function captureSnapshot() {
     return JSON.stringify({
+      videoTracks,
+      videoTrackIdSeq,
       videoSegments,
       segIdSeq,
+      audioTracks,
+      audioTrackIdSeq,
+      audioClips,
+      audioClipIdSeq,
       filterLayers,
       layerIdSeq,
       textLayers,
@@ -1319,8 +1337,14 @@
   function applySnapshot(str) {
     try {
       const s = JSON.parse(str);
+      if (Array.isArray(s.videoTracks) && s.videoTracks.length) videoTracks = s.videoTracks;
+      if (s.videoTrackIdSeq) videoTrackIdSeq = s.videoTrackIdSeq;
       videoSegments = s.videoSegments || [];
       segIdSeq = s.segIdSeq || 1;
+      if (Array.isArray(s.audioTracks) && s.audioTracks.length) audioTracks = s.audioTracks;
+      if (s.audioTrackIdSeq) audioTrackIdSeq = s.audioTrackIdSeq;
+      audioClips = s.audioClips || [];
+      if (s.audioClipIdSeq) audioClipIdSeq = s.audioClipIdSeq;
       if (Array.isArray(s.filterLayers)) filterLayers = s.filterLayers;
       if (s.layerIdSeq) layerIdSeq = s.layerIdSeq;
       if (Array.isArray(s.textLayers)) textLayers = s.textLayers;
@@ -1662,10 +1686,16 @@
     return { speed: seg.speed || 1, volume: seg.volume ?? 1 };
   }
 
-  // --- Build Lanes (Video + Multi-layer Text + Multi-layer Censor + Expandable Infinite Filter Layers) ---
+  // --- Build Lanes (Multi-track Video + Multi-track Audio + Multi-layer Text + Censor + Filters) ---
   let videoTrackEl = null;
   let videoPlayheadEl = null;
   let videoValEl = null;
+  let videoSummaryTrackEl = null;
+  let videoSummaryPlayheadEl = null;
+  let videoSummaryValEl = null;
+  let audioSummaryTrackEl = null;
+  let audioSummaryPlayheadEl = null;
+  let audioSummaryValEl = null;
   let textSummaryTrackEl = null;
   let textSummaryPlayheadEl = null;
   let textSummaryValEl = null;
@@ -1678,6 +1708,100 @@
   const laneTrackEls = {};
   const laneValEls = {};
   const lanePlayheads = {};
+
+  function addVideoTrack() {
+    pushHistory();
+    videoTracks.push({ id: videoTrackIdSeq++, name: `video ${videoTracks.length + 1}`, hidden: false });
+    videoExpanded = true;
+    buildLanes(); renderClips(); updatePlayheads(); saveCurrentProject(false);
+  }
+
+  function removeVideoTrack(trackId) {
+    if (videoTracks.length <= 1) return;
+    pushHistory();
+    videoTracks = videoTracks.filter(t => t.id !== trackId);
+    videoSegments = videoSegments.filter(s => (s.trackId || 1) !== trackId);
+    buildLanes(); renderClips(); updatePlayheads(); renderFrame(true); saveCurrentProject(false);
+  }
+
+  function addAudioTrack() {
+    pushHistory();
+    audioTracks.push({ id: audioTrackIdSeq++, name: `audio ${audioTracks.length + 1}`, muted: false });
+    audioExpanded = true;
+    buildLanes(); renderClips(); updatePlayheads(); saveCurrentProject(false);
+  }
+
+  function removeAudioTrack(trackId) {
+    if (audioTracks.length <= 1) return;
+    pushHistory();
+    audioClips.filter(c => c.trackId === trackId).forEach(c => {
+      const a = audioEls.get(c.id);
+      if (a) { a.pause(); URL.revokeObjectURL(a.src); audioEls.delete(c.id); }
+    });
+    audioTracks = audioTracks.filter(t => t.id !== trackId);
+    audioClips = audioClips.filter(c => c.trackId !== trackId);
+    buildLanes(); renderClips(); updatePlayheads(); saveCurrentProject(false);
+  }
+
+  function promptAddAudioClip(trackId) {
+    pendingAudioTrackId = trackId;
+    audioFileInput.click();
+  }
+
+  audioFileInput.addEventListener('change', e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const trackId = pendingAudioTrackId || (audioTracks[0] && audioTracks[0].id) || 1;
+    const url = URL.createObjectURL(file);
+    const a = new Audio(url);
+    a.preload = 'metadata';
+    a.addEventListener('loadedmetadata', () => {
+      pushHistory();
+      const clipDur = Math.max(0.5, a.duration || 5);
+      const start = Math.max(0, video.currentTime || 0);
+      const end = duration ? Math.min(duration, start + clipDur) : start + clipDur;
+      const clip = {
+        id: audioClipIdSeq++,
+        trackId,
+        name: file.name,
+        start: Number(start.toFixed(2)),
+        end: Number(Math.max(start + 0.2, end).toFixed(2)),
+        volume: 1,
+        fadeIn: 0,
+        fadeOut: 0
+      };
+      audioClips.push(clip);
+      audioEls.set(clip.id, a);
+      audioExpanded = true;
+      buildLanes();
+      renderClips();
+      updatePlayheads();
+      saveCurrentProject(false);
+      flashSaveStatus('audio added');
+    });
+  });
+
+  function syncAudioClips() {
+    const t = video.currentTime;
+    audioClips.forEach(c => {
+      const el = audioEls.get(c.id);
+      if (!el) return;
+      const tr = audioTracks.find(x => x.id === c.trackId);
+      const active = isPlaying && t >= c.start && t <= c.end && !(tr && tr.muted) && !video.muted;
+      if (active) {
+        let w = 1;
+        if (c.fadeIn > 0 && t - c.start < c.fadeIn) w = Math.min(w, (t - c.start) / c.fadeIn);
+        if (c.fadeOut > 0 && c.end - t < c.fadeOut) w = Math.min(w, (c.end - t) / c.fadeOut);
+        el.volume = Math.max(0, Math.min(1, masterVolume * (c.volume ?? 1) * w));
+        const offset = Math.max(0, t - c.start);
+        if (Math.abs(el.currentTime - offset) > 0.25) el.currentTime = offset;
+        if (el.paused) el.play().catch(() => {});
+      } else if (!el.paused) {
+        el.pause();
+      }
+    });
+  }
 
   function addMultiLayer(kind) {
     pushHistory();
@@ -1798,21 +1922,124 @@
     Object.keys(laneValEls).forEach(k => delete laneValEls[k]);
     Object.keys(lanePlayheads).forEach(k => delete lanePlayheads[k]);
 
-    // 1. Video Segment Track
-    const vObj = buildTrackRow('video-lane', (header, val) => {
-      const name = document.createElement('span');
-      name.className = 'lane-name';
-      name.textContent = 'video';
-      val.textContent = `${videoSegments.length} seg`;
-      const cutBtn = document.createElement('button');
-      cutBtn.textContent = 'cut';
-      cutBtn.title = 'split at playhead (s)';
-      cutBtn.addEventListener('click', splitAtPlayhead);
-      header.append(name, val, cutBtn);
+    // 1. Multi-track Video Group
+    const vgObj = buildTrackRow('filters-group', (header, val) => {
+      const toggle = document.createElement('span');
+      toggle.className = 'lane-name';
+      toggle.textContent = `${videoExpanded ? '▾' : '▸'} video`;
+      toggle.style.flex = '1';
+      header.addEventListener('click', e => {
+        if (e.target.tagName === 'BUTTON') return;
+        videoExpanded = !videoExpanded;
+        buildLanes(); renderClips(); updatePlayheads();
+      });
+      val.textContent = `${videoTracks.length} trk`;
+      const addTrkBtn = document.createElement('button');
+      addTrkBtn.textContent = '+ track';
+      addTrkBtn.title = 'add video track';
+      addTrkBtn.addEventListener('click', e => { e.stopPropagation(); addVideoTrack(); });
+      header.append(toggle, val, addTrkBtn);
     });
-    videoTrackEl = vObj.track;
-    videoPlayheadEl = vObj.ph;
-    videoValEl = vObj.val;
+    videoSummaryTrackEl = vgObj.track;
+    videoSummaryPlayheadEl = vgObj.ph;
+    videoSummaryValEl = vgObj.val;
+    videoTrackEl = vgObj.track;
+    videoPlayheadEl = vgObj.ph;
+    videoValEl = vgObj.val;
+
+    if (videoExpanded) {
+      videoTracks.forEach((vt, idx) => {
+        const vKey = 'V' + vt.id;
+        const obj = buildTrackRow('video-lane', (header, val) => {
+          const name = document.createElement('span');
+          name.className = 'lane-name';
+          name.textContent = vt.name || `video ${vt.id}`;
+          name.style.opacity = vt.hidden ? '0.45' : '1';
+          const visBtn = document.createElement('button');
+          visBtn.textContent = vt.hidden ? 'hid' : 'vis';
+          visBtn.title = 'toggle track visibility';
+          visBtn.addEventListener('click', () => {
+            vt.hidden = !vt.hidden;
+            buildLanes(); renderClips(); updatePlayheads(); renderFrame(true);
+          });
+          const cutBtn = document.createElement('button');
+          cutBtn.textContent = 'cut';
+          cutBtn.title = 'split at playhead (s)';
+          cutBtn.addEventListener('click', splitAtPlayhead);
+          const rmBtn = document.createElement('button');
+          rmBtn.textContent = '×';
+          rmBtn.title = 'remove video track';
+          rmBtn.disabled = videoTracks.length <= 1;
+          rmBtn.addEventListener('click', () => removeVideoTrack(vt.id));
+          val.textContent = `${videoSegments.filter(s => (s.trackId || 1) === vt.id).length}`;
+          header.append(name, val, visBtn, cutBtn, rmBtn);
+        }, vKey);
+        laneTrackEls[vKey] = obj.track;
+        laneValEls[vKey] = obj.val;
+        lanePlayheads[vKey] = obj.ph;
+        if (idx === 0) {
+          videoTrackEl = obj.track;
+          videoPlayheadEl = obj.ph;
+          videoValEl = obj.val;
+        }
+      });
+    }
+
+    // 1b. Multi-track Audio Group
+    const agObj = buildTrackRow('filters-group', (header, val) => {
+      const toggle = document.createElement('span');
+      toggle.className = 'lane-name';
+      toggle.textContent = `${audioExpanded ? '▾' : '▸'} audio`;
+      toggle.style.flex = '1';
+      header.addEventListener('click', e => {
+        if (e.target.tagName === 'BUTTON') return;
+        audioExpanded = !audioExpanded;
+        buildLanes(); renderClips(); updatePlayheads();
+      });
+      val.textContent = `${audioTracks.length} trk`;
+      const addTrkBtn = document.createElement('button');
+      addTrkBtn.textContent = '+ track';
+      addTrkBtn.title = 'add audio track';
+      addTrkBtn.addEventListener('click', e => { e.stopPropagation(); addAudioTrack(); });
+      header.append(toggle, val, addTrkBtn);
+    });
+    audioSummaryTrackEl = agObj.track;
+    audioSummaryPlayheadEl = agObj.ph;
+    audioSummaryValEl = agObj.val;
+
+    if (audioExpanded) {
+      audioTracks.forEach(at => {
+        const aKey = 'A' + at.id;
+        const obj = buildTrackRow('filter-layer', (header, val) => {
+          const name = document.createElement('span');
+          name.className = 'lane-name';
+          name.textContent = at.name || `audio ${at.id}`;
+          name.style.opacity = at.muted ? '0.45' : '1';
+          val.textContent = `${audioClips.filter(c => c.trackId === at.id).length}`;
+          const mBtn = document.createElement('button');
+          mBtn.textContent = at.muted ? 'mut' : 'snd';
+          mBtn.title = 'mute audio track';
+          mBtn.addEventListener('click', () => {
+            at.muted = !at.muted;
+            syncAudioClips();
+            buildLanes(); renderClips(); updatePlayheads();
+          });
+          const addBtn = document.createElement('button');
+          addBtn.textContent = '+';
+          addBtn.title = 'add audio file to track';
+          addBtn.addEventListener('click', () => promptAddAudioClip(at.id));
+          const rmBtn = document.createElement('button');
+          rmBtn.textContent = '×';
+          rmBtn.title = 'remove audio track';
+          rmBtn.disabled = audioTracks.length <= 1;
+          rmBtn.addEventListener('click', () => removeAudioTrack(at.id));
+          header.append(name, val, mBtn, addBtn, rmBtn);
+        }, aKey);
+        laneTrackEls[aKey] = obj.track;
+        laneValEls[aKey] = obj.val;
+        lanePlayheads[aKey] = obj.ph;
+      });
+    }
 
     // 2. Multi-layer Text & Censor Expandable Groups
     function buildMultiGroup(kind, layers, expanded, setExpanded, prefix) {
@@ -1981,8 +2208,10 @@
 
   // --- Video Segment Editing (Split / Trim / Delete / Speed / Volume) ---
   function getActiveSegment(t) {
-    for (let i = 0; i < videoSegments.length; i++) {
+    for (let i = videoSegments.length - 1; i >= 0; i--) {
       const s = videoSegments[i];
+      const tr = videoTracks.find(x => x.id === (s.trackId || 1));
+      if (tr && tr.hidden) continue;
       if (t >= s.start - 0.01 && t <= s.end + 0.01) return s;
     }
     return null;
@@ -2008,6 +2237,7 @@
     const s = videoSegments[idx];
     const right = {
       id: segIdSeq++,
+      trackId: s.trackId || 1,
       start: Number(t.toFixed(2)),
       end: s.end,
       speed: s.speed,
@@ -2043,7 +2273,11 @@
   // --- Collision Prevention & Optional Snapping ---
   function getPeers(item, type) {
     if (type === 'segment') {
-      return videoSegments.filter(s => s.id !== item.id);
+      const tid = item.trackId || 1;
+      return videoSegments.filter(s => s.id !== item.id && (s.trackId || 1) === tid);
+    }
+    if (type === 'audio') {
+      return audioClips.filter(c => c.id !== item.id && c.trackId === item.trackId);
     }
     return clips.filter(c => {
       if (c.id === item.id) return false;
@@ -2187,92 +2421,252 @@
   }
 
   function renderClips() {
-    // Render Video Segments
-    if (videoTrackEl) {
-      videoTrackEl.querySelectorAll('.clip').forEach(el => el.remove());
-      if (videoValEl) videoValEl.textContent = `${videoSegments.length} seg`;
-      if (duration) {
+    // Render Video Segments across video tracks
+    videoTracks.forEach(vt => {
+      const trEl = laneTrackEls['V' + vt.id];
+      const valEl = laneValEls['V' + vt.id];
+      if (trEl) trEl.querySelectorAll('.clip').forEach(el => el.remove());
+      if (valEl) valEl.textContent = `${videoSegments.filter(s => (s.trackId || 1) === vt.id).length}`;
+    });
+    if (videoSummaryTrackEl) {
+      videoSummaryTrackEl.querySelectorAll('.clip').forEach(el => el.remove());
+      if (videoSummaryValEl) videoSummaryValEl.textContent = `${videoTracks.length} trk`;
+      if (duration && !videoExpanded) {
         videoSegments.forEach(seg => {
-          const el = document.createElement('div');
-          el.className = 'clip video-seg' + (selectedType === 'segment' && selectedId === seg.id ? ' selected' : '');
-          el.style.left = (seg.start / duration) * 100 + '%';
-          el.style.width = Math.max(((seg.end - seg.start) / duration) * 100, 0.5) + '%';
-          const spdTxt = seg.speed !== 1 ? ` ${seg.speed}x` : '';
-          const volTxt = seg.volume === 0 ? ' [muted]' : '';
-          el.textContent = `${(seg.end - seg.start).toFixed(1)}s${spdTxt}${volTxt}`;
-
-          if (Array.isArray(seg.keyframes) && seg.keyframes.length) {
-            seg.keyframes.forEach(kf => {
-              const dm = document.createElement('div');
-              dm.className = 'kf-diamond';
-              dm.style.left = Math.max(0, Math.min(100, kf.t * 100)) + '%';
-              el.appendChild(dm);
-            });
-          }
-
-          const hLeft = document.createElement('div');
-          hLeft.className = 'clip-handle left';
-          const hRight = document.createElement('div');
-          hRight.className = 'clip-handle right';
-          el.append(hLeft, hRight);
-
-          el.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            selectedType = 'segment';
-            selectedId = seg.id;
-            renderClips();
-            updateSelectionButtons();
-            openSegmentInspector(e.clientX, e.clientY, seg);
-          });
-
-          const startSegDrag = (e, mode) => {
-            if (e.button !== 0) return;
-            e.stopPropagation();
-            closeCtxMenu();
-            selectedType = 'segment';
-            selectedId = seg.id;
-            renderClips();
-            updateSelectionButtons();
-            if (mode === 'move') return; // video segments trim in-place to preserve source timing
-            pushHistory();
-            const rect = videoTrackEl.getBoundingClientRect();
-            const initOffsetX = e.clientX - rect.left;
-            const initStart = seg.start;
-            const initEnd = seg.end;
-            let lastClientX = e.clientX;
-
-            const apply = clientX => {
-              const curRect = videoTrackEl.getBoundingClientRect();
-              const dt = ((clientX - curRect.left) - initOffsetX) / Math.max(1, curRect.width) * duration;
-              const rawStart = mode === 'left' ? snapTime(initStart + dt, seg.id, 'segment') : initStart;
-              const rawEnd = mode === 'right' ? snapTime(initEnd + dt, seg.id, 'segment') : initEnd;
-              const fixed = resolveNoCollision(seg, 'segment', rawStart, rawEnd, mode);
-              seg.start = Number(fixed.start.toFixed(2));
-              seg.end = Number(fixed.end.toFixed(2));
-              el.style.left = (seg.start / duration) * 100 + '%';
-              el.style.width = ((seg.end - seg.start) / duration) * 100 + '%';
-              el.childNodes[0].textContent = `${(seg.end - seg.start).toFixed(1)}s${seg.speed !== 1 ? ` ${seg.speed}x` : ''}`;
-            };
-
-            const stopAuto = startEdgeAutoScroll(() => lastClientX, () => apply(lastClientX));
-            const onMove = ev => { lastClientX = ev.clientX; apply(lastClientX); };
-            const onUp = () => {
-              stopAuto();
-              window.removeEventListener('mousemove', onMove);
-              window.removeEventListener('mouseup', onUp);
-              renderClips();
-            };
-            window.addEventListener('mousemove', onMove);
-            window.addEventListener('mouseup', onUp);
-          };
-
-          el.addEventListener('mousedown', e => startSegDrag(e, 'move'));
-          hLeft.addEventListener('mousedown', e => startSegDrag(e, 'left'));
-          hRight.addEventListener('mousedown', e => startSegDrag(e, 'right'));
-          videoTrackEl.appendChild(el);
+          const pill = document.createElement('div');
+          pill.className = 'clip video-seg';
+          pill.style.left = (seg.start / duration) * 100 + '%';
+          pill.style.width = Math.max(((seg.end - seg.start) / duration) * 100, 0.5) + '%';
+          pill.style.opacity = '0.75';
+          pill.style.pointerEvents = 'none';
+          pill.textContent = `${(seg.end - seg.start).toFixed(1)}s`;
+          videoSummaryTrackEl.appendChild(pill);
         });
       }
+    }
+    if (duration && videoExpanded) {
+      videoSegments.forEach(seg => {
+        const trackEl = laneTrackEls['V' + (seg.trackId || 1)] || laneTrackEls['V' + videoTracks[0].id];
+        if (!trackEl) return;
+        const el = document.createElement('div');
+        el.className = 'clip video-seg' + (selectedType === 'segment' && selectedId === seg.id ? ' selected' : '');
+        el.style.left = (seg.start / duration) * 100 + '%';
+        el.style.width = Math.max(((seg.end - seg.start) / duration) * 100, 0.5) + '%';
+        const spdTxt = seg.speed !== 1 ? ` ${seg.speed}x` : '';
+        const volTxt = seg.volume === 0 ? ' [muted]' : '';
+        el.textContent = `${(seg.end - seg.start).toFixed(1)}s${spdTxt}${volTxt}`;
+
+        if (Array.isArray(seg.keyframes) && seg.keyframes.length) {
+          seg.keyframes.forEach(kf => {
+            const dm = document.createElement('div');
+            dm.className = 'kf-diamond';
+            dm.style.left = Math.max(0, Math.min(100, kf.t * 100)) + '%';
+            el.appendChild(dm);
+          });
+        }
+
+        const hLeft = document.createElement('div');
+        hLeft.className = 'clip-handle left';
+        const hRight = document.createElement('div');
+        hRight.className = 'clip-handle right';
+        el.append(hLeft, hRight);
+
+        el.addEventListener('contextmenu', e => {
+          e.preventDefault(); e.stopPropagation();
+          selectedType = 'segment'; selectedId = seg.id;
+          renderClips(); updateSelectionButtons();
+          openSegmentInspector(e.clientX, e.clientY, seg);
+        });
+
+        const startSegDrag = (e, mode) => {
+          if (e.button !== 0) return;
+          e.stopPropagation(); closeCtxMenu();
+          selectedType = 'segment'; selectedId = seg.id;
+          renderClips(); updateSelectionButtons();
+          if (mode === 'move') {
+            if (!videoExpanded || videoTracks.length <= 1) return;
+            pushHistory();
+            let activeTrEl = trackEl;
+            const onMoveV = ev => {
+              for (const vt of videoTracks) {
+                const cand = laneTrackEls['V' + vt.id];
+                if (!cand) continue;
+                const cr = cand.getBoundingClientRect();
+                if (ev.clientY >= cr.top && ev.clientY <= cr.bottom && (seg.trackId || 1) !== vt.id) {
+                  const prevTid = seg.trackId;
+                  seg.trackId = vt.id;
+                  const fixed = resolveNoCollision(seg, 'segment', seg.start, seg.end, 'move');
+                  if (Math.abs(fixed.start - seg.start) < 0.001 || Math.abs(fixed.end - fixed.start - (seg.end - seg.start)) < 0.001) {
+                    seg.start = Number(fixed.start.toFixed(2));
+                    seg.end = Number(fixed.end.toFixed(2));
+                    activeTrEl = cand;
+                    cand.appendChild(el);
+                    el.style.left = (seg.start / duration) * 100 + '%';
+                    el.style.width = ((seg.end - seg.start) / duration) * 100 + '%';
+                  } else {
+                    seg.trackId = prevTid;
+                  }
+                  break;
+                }
+              }
+            };
+            const onUpV = () => {
+              window.removeEventListener('mousemove', onMoveV);
+              window.removeEventListener('mouseup', onUpV);
+              renderClips();
+              renderFrame(true);
+            };
+            window.addEventListener('mousemove', onMoveV);
+            window.addEventListener('mouseup', onUpV);
+            return;
+          }
+          pushHistory();
+          const rect = trackEl.getBoundingClientRect();
+          const initOffsetX = e.clientX - rect.left;
+          const initStart = seg.start, initEnd = seg.end;
+          let lastClientX = e.clientX;
+          const apply = clientX => {
+            const curRect = trackEl.getBoundingClientRect();
+            const dt = ((clientX - curRect.left) - initOffsetX) / Math.max(1, curRect.width) * duration;
+            const rawStart = mode === 'left' ? snapTime(initStart + dt, seg.id, 'segment') : initStart;
+            const rawEnd = mode === 'right' ? snapTime(initEnd + dt, seg.id, 'segment') : initEnd;
+            const fixed = resolveNoCollision(seg, 'segment', rawStart, rawEnd, mode);
+            seg.start = Number(fixed.start.toFixed(2));
+            seg.end = Number(fixed.end.toFixed(2));
+            el.style.left = (seg.start / duration) * 100 + '%';
+            el.style.width = ((seg.end - seg.start) / duration) * 100 + '%';
+            el.childNodes[0].textContent = `${(seg.end - seg.start).toFixed(1)}s${seg.speed !== 1 ? ` ${seg.speed}x` : ''}`;
+          };
+          const stopAuto = startEdgeAutoScroll(() => lastClientX, () => apply(lastClientX));
+          const onMove = ev => { lastClientX = ev.clientX; apply(lastClientX); };
+          const onUp = () => {
+            stopAuto();
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+            renderClips();
+          };
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        };
+
+        el.addEventListener('mousedown', e => startSegDrag(e, 'move'));
+        hLeft.addEventListener('mousedown', e => startSegDrag(e, 'left'));
+        hRight.addEventListener('mousedown', e => startSegDrag(e, 'right'));
+        trackEl.appendChild(el);
+      });
+    }
+
+    // Render Audio Clips across audio tracks
+    audioTracks.forEach(at => {
+      const trEl = laneTrackEls['A' + at.id];
+      const valEl = laneValEls['A' + at.id];
+      if (trEl) trEl.querySelectorAll('.clip').forEach(el => el.remove());
+      if (valEl) valEl.textContent = `${audioClips.filter(c => c.trackId === at.id).length}`;
+    });
+    if (audioSummaryTrackEl) {
+      audioSummaryTrackEl.querySelectorAll('.clip').forEach(el => el.remove());
+      if (audioSummaryValEl) audioSummaryValEl.textContent = `${audioTracks.length} trk`;
+      if (duration && !audioExpanded) {
+        audioClips.forEach(ac => {
+          const pill = document.createElement('div');
+          pill.className = 'clip';
+          pill.style.left = (ac.start / duration) * 100 + '%';
+          pill.style.width = Math.max(((ac.end - ac.start) / duration) * 100, 0.5) + '%';
+          pill.style.opacity = '0.7';
+          pill.style.pointerEvents = 'none';
+          pill.textContent = ac.name || 'audio';
+          audioSummaryTrackEl.appendChild(pill);
+        });
+      }
+    }
+    if (duration && audioExpanded) {
+      audioClips.forEach(ac => {
+        const trackEl = laneTrackEls['A' + ac.trackId];
+        if (!trackEl) return;
+        const el = document.createElement('div');
+        el.className = 'clip';
+        el.style.left = (ac.start / duration) * 100 + '%';
+        el.style.width = Math.max(((ac.end - ac.start) / duration) * 100, 0.5) + '%';
+        el.textContent = ac.name || 'audio';
+        const hLeft = document.createElement('div'); hLeft.className = 'clip-handle left';
+        const hRight = document.createElement('div'); hRight.className = 'clip-handle right';
+        el.append(hLeft, hRight);
+
+        const startADrag = (e, mode) => {
+          if (e.button !== 0) return;
+          e.stopPropagation(); closeCtxMenu(); pushHistory();
+          const rect = trackEl.getBoundingClientRect();
+          const initOffsetX = e.clientX - rect.left;
+          const initS = ac.start, initE = ac.end, len = initE - initS;
+          let lastClientX = e.clientX;
+          let activeTrackEl = trackEl;
+          const apply = (clientX, clientY = null) => {
+            if (mode === 'move' && audioExpanded && clientY !== null) {
+              for (const at of audioTracks) {
+                const cand = laneTrackEls['A' + at.id];
+                if (!cand) continue;
+                const cr = cand.getBoundingClientRect();
+                if (clientY >= cr.top && clientY <= cr.bottom && ac.trackId !== at.id) {
+                  ac.trackId = at.id;
+                  activeTrackEl = cand;
+                  cand.appendChild(el);
+                  break;
+                }
+              }
+            }
+            const curRect = activeTrackEl.getBoundingClientRect();
+            const dt = ((clientX - curRect.left) - initOffsetX) / Math.max(1, curRect.width) * duration;
+            let rawS = initS, rawE = initE;
+            if (mode === 'move') { rawS = snapTime(initS + dt, ac.id, 'audio'); rawE = rawS + len; }
+            else if (mode === 'left') rawS = snapTime(initS + dt, ac.id, 'audio');
+            else rawE = snapTime(initE + dt, ac.id, 'audio');
+            const fixed = resolveNoCollision(ac, 'audio', rawS, rawE, mode);
+            ac.start = Number(fixed.start.toFixed(2));
+            ac.end = Number(fixed.end.toFixed(2));
+            el.style.left = (ac.start / duration) * 100 + '%';
+            el.style.width = ((ac.end - ac.start) / duration) * 100 + '%';
+          };
+          const stopAuto = startEdgeAutoScroll(() => lastClientX, () => apply(lastClientX));
+          const onMove = ev => { lastClientX = ev.clientX; apply(lastClientX, ev.clientY); };
+          const onUp = () => {
+            stopAuto();
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+          };
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        };
+        el.addEventListener('mousedown', e => startADrag(e, 'move'));
+        hLeft.addEventListener('mousedown', e => startADrag(e, 'left'));
+        hRight.addEventListener('mousedown', e => startADrag(e, 'right'));
+        el.addEventListener('contextmenu', e => {
+          e.preventDefault(); e.stopPropagation();
+          ctxMenu.innerHTML = '';
+          const tEl = document.createElement('div'); tEl.className = 'ctx-title';
+          tEl.innerHTML = `<span>audio</span><span>#${ac.id}</span>`;
+          ctxMenu.appendChild(tEl);
+          const vRow = document.createElement('div'); vRow.className = 'ctx-row';
+          const vLbl = document.createElement('label'); vLbl.textContent = 'volume';
+          const vRng = document.createElement('input'); vRng.type = 'range'; vRng.min = 0; vRng.max = 100; vRng.value = Math.round((ac.volume ?? 1) * 100);
+          const vNum = document.createElement('input'); vNum.type = 'number'; vNum.min = 0; vNum.max = 100; vNum.value = vRng.value;
+          const syncAV = v => { const c = Math.max(0, Math.min(100, Number(v) || 0)); ac.volume = c / 100; vRng.value = c; vNum.value = c; syncAudioClips(); };
+          vRng.addEventListener('input', () => syncAV(vRng.value));
+          vNum.addEventListener('input', () => syncAV(vNum.value));
+          vRow.append(vLbl, vRng, vNum); ctxMenu.appendChild(vRow);
+          const acts = document.createElement('div'); acts.className = 'ctx-actions';
+          const del = document.createElement('button'); del.textContent = 'delete'; del.className = 'danger';
+          del.addEventListener('click', () => {
+            pushHistory();
+            const a = audioEls.get(ac.id);
+            if (a) { a.pause(); URL.revokeObjectURL(a.src); audioEls.delete(ac.id); }
+            audioClips = audioClips.filter(x => x.id !== ac.id);
+            renderClips(); closeCtxMenu();
+          });
+          acts.appendChild(del); ctxMenu.appendChild(acts);
+          positionCtxMenu(e.clientX, e.clientY);
+        });
+        trackEl.appendChild(el);
+      });
     }
 
     // Render Effect / Overlay Clips
@@ -2391,9 +2785,32 @@
         const initEnd = clip.end;
         const len = initEnd - initStart;
         let lastClientX = e.clientX;
+        let activeTrack = track;
 
-        const applyDrag = clientX => {
-          const curRect = track.getBoundingClientRect();
+        const applyDrag = (clientX, clientY = null) => {
+          if (mode === 'move' && clientY !== null) {
+            let candidates = [];
+            let prefix = '';
+            if (clip.key === 'text' && textExpanded) {
+              candidates = textLayers; prefix = 'T';
+            } else if (clip.key === 'censor' && censorExpanded) {
+              candidates = censorLayers; prefix = 'C';
+            } else if (!PRIMARY_KEYS.includes(clip.key) && filtersExpanded) {
+              candidates = filterLayers.filter(l => l.key === clip.key); prefix = 'L';
+            }
+            for (const layer of candidates) {
+              const cand = laneTrackEls[prefix + layer.id];
+              if (!cand) continue;
+              const cr = cand.getBoundingClientRect();
+              if (clientY >= cr.top && clientY <= cr.bottom && clip.layerId !== layer.id) {
+                clip.layerId = layer.id;
+                activeTrack = cand;
+                cand.appendChild(el);
+                break;
+              }
+            }
+          }
+          const curRect = activeTrack.getBoundingClientRect();
           const dt = ((clientX - curRect.left) - initOffsetX) / Math.max(1, curRect.width) * duration;
           let rawS = initStart, rawE = initEnd;
           if (mode === 'move') {
@@ -2416,7 +2833,7 @@
         };
 
         const stopAuto = startEdgeAutoScroll(() => lastClientX, () => applyDrag(lastClientX));
-        const onMove = ev => { lastClientX = ev.clientX; applyDrag(lastClientX); };
+        const onMove = ev => { lastClientX = ev.clientX; applyDrag(lastClientX, ev.clientY); };
         const onUp = () => {
           stopAuto();
           window.removeEventListener('mousemove', onMove);
@@ -3423,6 +3840,8 @@
     if (pctStr !== lastPctStr) {
       lastPctStr = pctStr;
       rulerPlayhead.style.left = pctStr;
+      if (videoSummaryPlayheadEl) videoSummaryPlayheadEl.style.left = pctStr;
+      if (audioSummaryPlayheadEl) audioSummaryPlayheadEl.style.left = pctStr;
       if (videoPlayheadEl) videoPlayheadEl.style.left = pctStr;
       if (textSummaryPlayheadEl) textSummaryPlayheadEl.style.left = pctStr;
       if (censorSummaryPlayheadEl) censorSummaryPlayheadEl.style.left = pctStr;
@@ -3458,6 +3877,7 @@
         }
       }
       renderFrame(false);
+      syncAudioClips();
       updatePlayheads();
       if (isExporting) {
         exportStatus.textContent = `rec ${((performance.now() - lastFrameTime) / 1000).toFixed(1)}s`;
@@ -3549,7 +3969,8 @@
     if (laneValEls.bitrate) laneValEls.bitrate.textContent = formatVal(brEff, defaults.bitrate);
 
     if (!videoSegments.length && duration > 0) {
-      videoSegments = [{ id: segIdSeq++, start: 0, end: Number(duration.toFixed(2)), speed: 1, volume: 1 }];
+      const vtId = (videoTracks[0] && videoTracks[0].id) || 1;
+      videoSegments = [{ id: segIdSeq++, trackId: vtId, start: 0, end: Number(duration.toFixed(2)), speed: 1, volume: 1 }];
     }
 
     if (currentVideoMeta) {
@@ -3857,8 +4278,14 @@
       name,
       createdAt: now,
       updatedAt: now,
+      videoTracks: [{ id: 1, name: 'video 1', hidden: false }],
+      videoTrackIdSeq: 2,
       videoSegments: [],
       segIdSeq: 1,
+      audioTracks: [{ id: 1, name: 'audio 1', muted: false }],
+      audioTrackIdSeq: 2,
+      audioClips: [],
+      audioClipIdSeq: 1,
       filterLayers: [
         { id: 1, key: 'quality' },
         { id: 2, key: 'blur' },
@@ -3918,8 +4345,14 @@
       projects.unshift(proj);
       currentProjectId = proj.id;
     }
+    proj.videoTracks = JSON.parse(JSON.stringify(videoTracks));
+    proj.videoTrackIdSeq = videoTrackIdSeq;
     proj.videoSegments = JSON.parse(JSON.stringify(videoSegments));
     proj.segIdSeq = segIdSeq;
+    proj.audioTracks = JSON.parse(JSON.stringify(audioTracks));
+    proj.audioTrackIdSeq = audioTrackIdSeq;
+    proj.audioClips = JSON.parse(JSON.stringify(audioClips));
+    proj.audioClipIdSeq = audioClipIdSeq;
     proj.filterLayers = JSON.parse(JSON.stringify(filterLayers));
     proj.layerIdSeq = layerIdSeq;
     proj.textLayers = JSON.parse(JSON.stringify(textLayers));
@@ -3942,8 +4375,18 @@
   function applyProjectToEditor(proj) {
     if (!proj) return;
     currentProjectId = proj.id;
+    if (Array.isArray(proj.videoTracks) && proj.videoTracks.length) {
+      videoTracks = JSON.parse(JSON.stringify(proj.videoTracks));
+      videoTrackIdSeq = Math.max(1, Number(proj.videoTrackIdSeq) || (videoTracks.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0) + 1));
+    }
     videoSegments = Array.isArray(proj.videoSegments) ? JSON.parse(JSON.stringify(proj.videoSegments)) : [];
     segIdSeq = Math.max(1, Number(proj.segIdSeq) || (videoSegments.reduce((m, s) => Math.max(m, Number(s.id) || 0), 0) + 1));
+    if (Array.isArray(proj.audioTracks) && proj.audioTracks.length) {
+      audioTracks = JSON.parse(JSON.stringify(proj.audioTracks));
+      audioTrackIdSeq = Math.max(1, Number(proj.audioTrackIdSeq) || (audioTracks.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0) + 1));
+    }
+    audioClips = Array.isArray(proj.audioClips) ? JSON.parse(JSON.stringify(proj.audioClips)) : [];
+    audioClipIdSeq = Math.max(1, Number(proj.audioClipIdSeq) || (audioClips.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1));
     if (Array.isArray(proj.filterLayers) && proj.filterLayers.length) {
       filterLayers = JSON.parse(JSON.stringify(proj.filterLayers));
       layerIdSeq = Math.max(1, Number(proj.layerIdSeq) || (filterLayers.reduce((m, l) => Math.max(m, Number(l.id) || 0), 0) + 1));
