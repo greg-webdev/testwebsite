@@ -502,6 +502,17 @@
     flex-shrink: 0;
   }
 
+  .ref-video-strip {
+    position: absolute;
+    bottom: 0;
+    height: 3px;
+    background: var(--video-clip-border);
+    opacity: 0.55;
+    pointer-events: none;
+    z-index: 1;
+    border-radius: 1px;
+  }
+
   .lane-name {
     color: var(--text);
     white-space: nowrap;
@@ -2170,6 +2181,65 @@
     saveCurrentProject(false);
   }
 
+  function moveArrayItem(arr, fromIdx, toIdx) {
+    if (toIdx < 0 || toIdx >= arr.length || fromIdx === toIdx) return false;
+    pushHistory();
+    const [item] = arr.splice(fromIdx, 1);
+    arr.splice(toIdx, 0, item);
+    buildLanes();
+    renderClips();
+    updatePlayheads();
+    renderFrame(true);
+    saveCurrentProject(false);
+    return true;
+  }
+
+  function makeRenameableSpan(item, fallbackName) {
+    const span = document.createElement('span');
+    span.className = 'lane-name';
+    span.textContent = item.name || fallbackName;
+    span.title = 'double-click to rename';
+    span.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'project-name-input';
+      inp.style.fontSize = '10px';
+      inp.style.padding = '0 3px';
+      inp.value = item.name || fallbackName;
+      const commit = () => {
+        item.name = inp.value.trim() || fallbackName;
+        buildLanes();
+        renderClips();
+        updatePlayheads();
+        saveCurrentProject(false);
+      };
+      inp.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') commit();
+        if (ev.key === 'Escape') { buildLanes(); renderClips(); updatePlayheads(); }
+      });
+      inp.addEventListener('blur', commit);
+      span.replaceWith(inp);
+      inp.focus();
+      inp.select();
+    });
+    return span;
+  }
+
+  function makeMoveButtons(arr, idx) {
+    const up = document.createElement('button');
+    up.textContent = '↑';
+    up.title = 'move track up (higher layer)';
+    up.disabled = idx === 0;
+    up.addEventListener('click', e => { e.stopPropagation(); moveArrayItem(arr, idx, idx - 1); });
+    const dn = document.createElement('button');
+    dn.textContent = '↓';
+    dn.title = 'move track down (lower layer)';
+    dn.disabled = idx >= arr.length - 1;
+    dn.addEventListener('click', e => { e.stopPropagation(); moveArrayItem(arr, idx, idx + 1); });
+    return { up, dn };
+  }
+
   function addFilterLayer(key = 'blur') {
     pushHistory();
     const layer = { id: layerIdSeq++, key };
@@ -2289,10 +2359,9 @@
       videoTracks.forEach((vt, idx) => {
         const vKey = 'V' + vt.id;
         const obj = buildTrackRow('video-lane', (header, val) => {
-          const name = document.createElement('span');
-          name.className = 'lane-name';
-          name.textContent = vt.name || `video ${vt.id}`;
+          const name = makeRenameableSpan(vt, `video ${vt.id}`);
           name.style.opacity = vt.hidden ? '0.45' : '1';
+          const { up, dn } = makeMoveButtons(videoTracks, idx);
           const visBtn = document.createElement('button');
           visBtn.textContent = vt.hidden ? 'hid' : 'vis';
           visBtn.title = 'toggle track visibility';
@@ -2310,7 +2379,7 @@
           rmBtn.disabled = videoTracks.length <= 1;
           rmBtn.addEventListener('click', () => removeVideoTrack(vt.id));
           val.textContent = `${videoSegments.filter(s => (s.trackId || 1) === vt.id).length}`;
-          header.append(name, val, addBtn, visBtn, rmBtn);
+          header.append(name, val, up, dn, addBtn, visBtn, rmBtn);
         }, vKey, null, (x, y) => {
           ctxMenu.innerHTML = '';
           const title = document.createElement('div'); title.className = 'ctx-title';
@@ -2355,13 +2424,12 @@
     audioSummaryValEl = agObj.val;
 
     if (audioExpanded) {
-      audioTracks.forEach(at => {
+      audioTracks.forEach((at, aIdx) => {
         const aKey = 'A' + at.id;
         const obj = buildTrackRow('filter-layer', (header, val) => {
-          const name = document.createElement('span');
-          name.className = 'lane-name';
-          name.textContent = at.name || `audio ${at.id}`;
+          const name = makeRenameableSpan(at, `audio ${at.id}`);
           name.style.opacity = at.muted ? '0.45' : '1';
+          const { up, dn } = makeMoveButtons(audioTracks, aIdx);
           val.textContent = `${audioClips.filter(c => c.trackId === at.id).length}`;
           const mBtn = document.createElement('button');
           mBtn.textContent = at.muted ? 'mut' : 'snd';
@@ -2380,7 +2448,7 @@
           rmBtn.title = 'remove audio track';
           rmBtn.disabled = audioTracks.length <= 1;
           rmBtn.addEventListener('click', () => removeAudioTrack(at.id));
-          header.append(name, val, mBtn, addBtn, rmBtn);
+          header.append(name, val, up, dn, mBtn, addBtn, rmBtn);
         }, aKey, null, (x, y) => {
           ctxMenu.innerHTML = '';
           const title = document.createElement('div'); title.className = 'ctx-title';
@@ -2424,7 +2492,7 @@
       });
 
       if (expanded) {
-        layers.forEach(layer => {
+        layers.forEach((layer, lIdx) => {
           const lKey = prefix + layer.id;
           const obj = buildTrackRow(
             'filter-layer',
@@ -2433,9 +2501,8 @@
                 e.preventDefault();
                 openLaneDefaultMenu(e.clientX, e.clientY, eff);
               });
-              const name = document.createElement('span');
-              name.className = 'lane-name';
-              name.textContent = layer.name || `${kind} ${layer.id}`;
+              const name = makeRenameableSpan(layer, `${kind} ${layer.id}`);
+              const { up, dn } = makeMoveButtons(layers, lIdx);
               val.textContent = '';
               const addBtn = document.createElement('button');
               addBtn.textContent = '+';
@@ -2449,7 +2516,7 @@
               rmBtn.title = 'remove layer';
               rmBtn.disabled = layers.length <= 1;
               rmBtn.addEventListener('click', () => removeMultiLayer(kind, layer.id));
-              header.append(name, val, addBtn, rmBtn);
+              header.append(name, val, up, dn, addBtn, rmBtn);
             },
             lKey,
             t => {
@@ -2517,7 +2584,7 @@
 
     // 4. Infinite Expandable Filter Layer Rows
     if (filtersExpanded) {
-      filterLayers.forEach(layer => {
+      filterLayers.forEach((layer, flIdx) => {
         const eff = EFFECT_MAP[layer.key] || EFFECT_MAP.blur;
         const lKey = 'L' + layer.id;
         const obj = buildTrackRow(
@@ -2527,6 +2594,7 @@
               e.preventDefault();
               openLaneDefaultMenu(e.clientX, e.clientY, eff);
             });
+            const { up, dn } = makeMoveButtons(filterLayers, flIdx);
             const sel = document.createElement('select');
             sel.className = 'layer-type-sel';
             FILTER_DEFS.forEach(fd => {
@@ -2565,7 +2633,7 @@
             rmBtn.title = 'remove layer';
             rmBtn.addEventListener('click', () => removeFilterLayer(layer.id));
 
-            header.append(sel, val, addBtn, rmBtn);
+            header.append(sel, val, up, dn, addBtn, rmBtn);
           },
           lKey,
           t => addClip(layer.key, t, layer.id),
@@ -2585,12 +2653,25 @@
   }
 
   // --- Video Segment Editing (Split / Trim / Delete / Speed / Volume) ---
+  function sortByTopLayerLast(list, layersArr) {
+    const idxOf = id => {
+      const i = layersArr.findIndex(l => l.id === id);
+      return i === -1 ? layersArr.length : i;
+    };
+    // Index 0 (topmost track row) draws LAST so it sits ON TOP visually
+    return [...list].sort((a, b) => idxOf(b.clip.layerId) - idxOf(a.clip.layerId));
+  }
+
   function getActiveSegment(t) {
-    for (let i = videoSegments.length - 1; i >= 0; i--) {
-      const s = videoSegments[i];
-      const tr = videoTracks.find(x => x.id === (s.trackId || 1));
-      if (tr && tr.hidden) continue;
-      if (t >= s.start - 0.01 && t <= s.end + 0.01) return s;
+    // Topmost video track (lowest index) wins!
+    for (let ti = 0; ti < videoTracks.length; ti++) {
+      const vt = videoTracks[ti];
+      if (vt.hidden) continue;
+      for (let i = 0; i < videoSegments.length; i++) {
+        const s = videoSegments[i];
+        if ((s.trackId || 1) !== vt.id) continue;
+        if (t >= s.start - 0.01 && t <= s.end + 0.01) return s;
+      }
     }
     return null;
   }
@@ -3099,6 +3180,25 @@
         });
       }
     };
+    // Render thin non-editable video reference strip on image tracks so you can align images to the video
+    if (duration && videoSegments.length) {
+      const addVideoStrip = (trackEl) => {
+        if (!trackEl) return;
+        trackEl.querySelectorAll('.ref-video-strip').forEach(el => el.remove());
+        videoSegments.forEach(seg => {
+          const strip = document.createElement('div');
+          strip.className = 'ref-video-strip';
+          strip.style.left = (seg.start / duration) * 100 + '%';
+          strip.style.width = Math.max(((seg.end - seg.start) / duration) * 100, 0.3) + '%';
+          trackEl.appendChild(strip);
+        });
+      };
+      addVideoStrip(imageSummaryTrackEl);
+      if (imageExpanded) {
+        imageLayers.forEach(l => addVideoStrip(laneTrackEls['I' + l.id]));
+      }
+    }
+
     renderSummary(textSummaryTrackEl, textSummaryValEl, textLayers, textExpanded, c => c.key === 'text');
     renderSummary(imageSummaryTrackEl, imageSummaryValEl, imageLayers, imageExpanded, c => c.key === 'image');
     renderSummary(censorSummaryTrackEl, censorSummaryValEl, censorLayers, censorExpanded, c => c.key === 'censor');
@@ -4325,17 +4425,17 @@
       outCtx.fillRect(0, 0, vw, vh);
     }
 
-    // Draw image overlays & text overlays with fx='on' BEFORE pixel/post effects so ALL filters + shake apply to them
+    // Draw image overlays & text overlays with fx='on' BEFORE pixel/post effects (topmost layer on top!)
     if (state.image && state.image.active && state.image.active.length) {
       outCtx.save();
       if (shakeAmt > 0) outCtx.translate(shakeOx, shakeOy);
       if (filterStr !== 'none') outCtx.filter = filterStr;
-      state.image.active.forEach(({ clip, val, x, y, rotate }) => applyImageOverlay(clip, val, vw, vh, x, y, rotate));
+      sortByTopLayerLast(state.image.active, imageLayers).forEach(({ clip, val, x, y, rotate }) => applyImageOverlay(clip, val, vw, vh, x, y, rotate));
       outCtx.filter = 'none';
       outCtx.restore();
     }
     if (state.text && state.text.active && state.text.active.length) {
-      const fxTexts = state.text.active.filter(({ clip }) => clip.opts && clip.opts.fx === 'on');
+      const fxTexts = sortByTopLayerLast(state.text.active.filter(({ clip }) => clip.opts && clip.opts.fx === 'on'), textLayers);
       if (fxTexts.length) {
         outCtx.save();
         if (shakeAmt > 0) outCtx.translate(shakeOx, shakeOy);
@@ -4417,11 +4517,10 @@
     }
 
     if (state.censor && state.censor.active) {
-      state.censor.active.forEach(({ clip, val, x, y, rotate }) => applyCensorBar(clip, val, vw, vh, x, y, rotate));
+      sortByTopLayerLast(state.censor.active, censorLayers).forEach(({ clip, val, x, y, rotate }) => applyCensorBar(clip, val, vw, vh, x, y, rotate));
     }
     if (state.text && state.text.active) {
-      state.text.active
-        .filter(({ clip }) => !clip.opts || clip.opts.fx !== 'on')
+      sortByTopLayerLast(state.text.active.filter(({ clip }) => !clip.opts || clip.opts.fx !== 'on'), textLayers)
         .forEach(({ clip, val, x, y, rotate }) => applyTextOverlay(clip, val, vw, vh, x, y, rotate));
     }
 
