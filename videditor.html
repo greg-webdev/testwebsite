@@ -1590,8 +1590,10 @@
 
   // --- Timeline Zoom, Smooth Scroll & Edge Auto-scroll ---
   const HEADER_W = 210;
-  const MIN_ZOOM = 0.05;
-  const MAX_ZOOM = 20;
+  const MIN_ZOOM = 1 / 1.15;
+  function getMaxZoom() {
+    return duration > 0 ? Math.max(1, duration) : 20;
+  }
   let timelineZoom = 1;
   let targetZoom = 1;
   let zoomAnchorX = 0;
@@ -1690,7 +1692,7 @@
       e.preventDefault();
       const dy = e.deltaY * modeScale;
       const factor = Math.exp(-dy * 0.0022);
-      targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, targetZoom * factor));
+      targetZoom = Math.max(MIN_ZOOM, Math.min(getMaxZoom(), targetZoom * factor));
       const rect = timelineScroll.getBoundingClientRect();
       zoomAnchorX = Math.max(0, e.clientX - rect.left - HEADER_W);
       if (zoomRafId === null) zoomRafId = requestAnimationFrame(applyZoomFrame);
@@ -3972,16 +3974,15 @@
 
     const activeSeg = getActiveSegment(curTime);
     const hasVideoFrame = activeSeg && video.videoWidth && video.videoHeight && video.readyState >= 2;
+    const resRatio = Math.max(0.05, Math.min(1, (state.targetResH || sourceResH) / Math.max(1, sourceResH || vw)));
+    const qScale = Math.max(0.05, Math.min(1, state.quality.val * resRatio));
+    const sw = Math.max(2, Math.round(vw * qScale));
+    const sh = Math.max(2, Math.round(vh * qScale));
+    if (workCanvas.width !== sw || workCanvas.height !== sh) {
+      workCanvas.width = sw; workCanvas.height = sh;
+    }
 
     if (hasVideoFrame) {
-      const resRatio = Math.max(0.05, Math.min(1, (state.targetResH || sourceResH) / Math.max(1, sourceResH || vw)));
-      const scale = Math.max(0.05, Math.min(1, state.quality.val * resRatio));
-      const sw = Math.max(2, Math.round(vw * scale));
-      const sh = Math.max(2, Math.round(vh * scale));
-      if (workCanvas.width !== sw || workCanvas.height !== sh) {
-        workCanvas.width = sw; workCanvas.height = sh;
-      }
-
       const fp = [];
       if (state.saturation.val !== 100) fp.push(`saturate(${Math.max(0, state.saturation.val)}%)`);
       if (state.contrast.val !== 100) fp.push(`contrast(${Math.max(0, state.contrast.val)}%)`);
@@ -4098,6 +4099,18 @@
     }
     if (state.text && state.text.active) {
       state.text.active.forEach(({ clip, val, x, y, rotate }) => applyTextOverlay(clip, val, vw, vh, x, y, rotate));
+    }
+
+    // Apply video quality/resolution pass to the entire composited frame (text, censor, scanlines, vignette, etc.)
+    if (qScale < 0.999) {
+      workCtx.filter = 'none';
+      workCtx.clearRect(0, 0, sw, sh);
+      workCtx.drawImage(outCanvas, 0, 0, sw, sh);
+      outCtx.save();
+      outCtx.imageSmoothingEnabled = state.quality.opts.pixelated !== 'pixelated';
+      outCtx.clearRect(0, 0, vw, vh);
+      outCtx.drawImage(workCanvas, 0, 0, vw, vh);
+      outCtx.restore();
     }
 
     if (force || now - lastBgStamp >= 66) {
@@ -4906,7 +4919,7 @@
     });
 
     currentVideoMeta = proj.videoMeta ? { ...proj.videoMeta } : null;
-    timelineZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(proj.timelineZoom) || 1));
+    timelineZoom = Math.max(MIN_ZOOM, Math.min(getMaxZoom(), Number(proj.timelineZoom) || 1));
     targetZoom = timelineZoom;
     updateTimelineZoom();
     timelineScroll.scrollLeft = Math.max(0, Number(proj.scrollLeft) || 0);
@@ -5205,7 +5218,7 @@
     proj.clipIdSeq = proj.clips.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
     if (obj.d && typeof obj.d === 'object') proj.defaults = { ...proj.defaults, ...obj.d };
     if (obj.o && typeof obj.o === 'object') proj.defaultOpts = { ...proj.defaultOpts, ...obj.o };
-    proj.timelineZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(obj.z) || 1));
+    proj.timelineZoom = Math.max(MIN_ZOOM, Math.min(getMaxZoom(), Number(obj.z) || 1));
     if (obj.v || obj.vn) {
       proj.videoMeta = { name: obj.vn || 'shared video', url: obj.v || '', size: 0, duration: 0, width: 0, height: 0, kbps: 1200 };
     }
