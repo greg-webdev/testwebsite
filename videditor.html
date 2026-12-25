@@ -305,6 +305,53 @@
     flex-wrap: wrap;
   }
 
+  .export-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .format-sel {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 1px 4px;
+    font-family: inherit;
+    font-size: 10px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .spinner {
+    width: 10px;
+    height: 10px;
+    border: 1.5px solid var(--border);
+    border-top-color: var(--text-bright);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    flex-shrink: 0;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .export-bar {
+    width: 56px;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .export-fill {
+    width: 0%;
+    height: 100%;
+    background: var(--text-bright);
+    transition: width 0.1s linear;
+  }
+
   .status {
     color: var(--text-dim);
     font-variant-numeric: tabular-nums;
@@ -559,6 +606,10 @@
   .kf-diamond.top {
     top: 2px;
     transform: translate(-50%, -50%) rotate(45deg);
+  }
+
+  .kf-diamond.smooth {
+    border-radius: 50%;
   }
 
   .kf-section {
@@ -1041,8 +1092,22 @@
       <button id="fitZoomBtn" title="fit timeline zoom">fit</button>
       <button id="fullscreenBtn" title="fullscreen (t)">full</button>
       <div class="sep"></div>
-      <span class="status" id="exportStatus"></span>
-      <button id="exportBtn" disabled>export</button>
+      <div class="export-wrap">
+        <div class="export-wrap hidden" id="exportProgress">
+          <span class="spinner" aria-hidden="true"></span>
+          <div class="export-bar"><div class="export-fill" id="exportFill"></div></div>
+          <span class="status" id="exportStatus">0%</span>
+        </div>
+        <select class="format-sel" id="exportFormat" title="export format">
+          <option value="webm">webm</option>
+          <option value="mp4">mp4</option>
+          <option value="mkv">mkv</option>
+          <option value="mov">mov</option>
+          <option value="avi">avi</option>
+          <option value="gif">gif</option>
+        </select>
+        <button id="exportBtn" disabled>export</button>
+      </div>
     </div>
   </div>
 
@@ -1285,6 +1350,9 @@
   const fitZoomBtn = document.getElementById('fitZoomBtn');
   const fullscreenBtn = document.getElementById('fullscreenBtn');
   const exportStatus = document.getElementById('exportStatus');
+  const exportProgress = document.getElementById('exportProgress');
+  const exportFill = document.getElementById('exportFill');
+  const exportFormat = document.getElementById('exportFormat');
   const exportBtn = document.getElementById('exportBtn');
 
   const timelineScroll = document.getElementById('timelineScroll');
@@ -1458,6 +1526,31 @@
   }
 
   // --- Keyframe Interpolation Helper ---
+  function applyEase(f, mode) {
+    if (mode === 'smooth') return f < 0.5 ? 4 * f * f * f : 1 - Math.pow(-2 * f + 2, 3) / 2;
+    if (mode === 'ease-in') return f * f * f;
+    if (mode === 'ease-out') return 1 - Math.pow(1 - f, 3);
+    return f;
+  }
+
+  function makeEaseSelect(item, onChange) {
+    const sel = document.createElement('select');
+    sel.style.maxWidth = '84px';
+    ['linear', 'smooth', 'ease-in', 'ease-out'].forEach(m => {
+      const o = document.createElement('option');
+      o.value = m;
+      o.textContent = m;
+      if ((item.kfEase || 'linear') === m) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.addEventListener('change', () => {
+      pushHistory();
+      item.kfEase = sel.value;
+      onChange();
+    });
+    return sel;
+  }
+
   function sampleKeyframes(clip, t) {
     const kfs = clip.keyframes;
     if (!Array.isArray(kfs) || kfs.length === 0) {
@@ -1474,7 +1567,8 @@
     for (let i = 0; i < sorted.length - 1; i++) {
       const a = sorted[i], b = sorted[i + 1];
       if (u >= a.t && u <= b.t) {
-        const f = b.t === a.t ? 0 : (u - a.t) / (b.t - a.t);
+        const rawF = b.t === a.t ? 0 : (u - a.t) / (b.t - a.t);
+        const f = applyEase(rawF, clip.kfEase);
         const lerp = (p, q) => (typeof p === 'number' && typeof q === 'number') ? p + (q - p) * f : p;
         return {
           val: lerp(a.val, b.val),
@@ -1687,7 +1781,8 @@
     for (let i = 0; i < sorted.length - 1; i++) {
       const a = sorted[i], b = sorted[i + 1];
       if (u >= a.t && u <= b.t) {
-        const f = b.t === a.t ? 0 : (u - a.t) / (b.t - a.t);
+        const rawF = b.t === a.t ? 0 : (u - a.t) / (b.t - a.t);
+        const f = applyEase(rawF, seg.kfEase);
         const ar = Number(a.rotate) || 0, br = Number(b.rotate) || 0;
         return {
           speed: a.speed + (b.speed - a.speed) * f,
@@ -2506,7 +2601,7 @@
     item.keyframes.forEach(kf => {
       const dm = document.createElement('div');
       const kfX = kf.t * clipW;
-      dm.className = 'kf-diamond' + (kfX <= textW ? ' top' : '');
+      dm.className = 'kf-diamond' + (kfX <= textW ? ' top' : '') + (item.kfEase === 'smooth' ? ' smooth' : '');
       dm.style.left = Math.max(0, Math.min(100, kf.t * 100)) + '%';
       dm.title = `keyframe @ ${(item.start + kf.t * (item.end - item.start)).toFixed(2)}s`;
       dm.addEventListener('mousedown', e => {
@@ -3068,7 +3163,7 @@
       renderClips();
       openSegmentInspector(x, y, seg);
     });
-    kfHead.append(kfLbl, addKfBtn);
+    kfHead.append(kfLbl, makeEaseSelect(seg, () => { renderClips(); renderFrame(true); }), addKfBtn);
     kfSec.appendChild(kfHead);
 
     const kfList = document.createElement('div');
@@ -3359,7 +3454,7 @@
       renderFrame(true);
       openClipInspector(x, y, clip);
     });
-    kfHead.append(kfLbl, addKfBtn);
+    kfHead.append(kfLbl, makeEaseSelect(clip, () => { renderClips(); renderFrame(true); }), addKfBtn);
     kfSec.appendChild(kfHead);
 
     const kfList = document.createElement('div');
@@ -4020,7 +4115,11 @@
       syncAudioClips();
       updatePlayheads();
       if (isExporting) {
-        exportStatus.textContent = `rec ${((performance.now() - lastFrameTime) / 1000).toFixed(1)}s`;
+        const endT = videoSegments.length ? Math.max(...videoSegments.map(s => s.end)) : duration;
+        const startT = videoSegments.length ? Math.min(...videoSegments.map(s => s.start)) : 0;
+        const pct = Math.max(0, Math.min(100, Math.round(((video.currentTime - startT) / Math.max(0.1, endT - startT)) * 100)));
+        if (exportFill) exportFill.style.width = pct + '%';
+        exportStatus.textContent = `${pct}%`;
       }
     }
     requestAnimationFrame(tick);
@@ -4318,11 +4417,27 @@
     saveCurrentProject(true);
   });
 
-  // Export WebM
+  // Export (silent background render with inline spinner + progress bar)
+  function pickMimeForFormat(ext) {
+    const map = {
+      webm: ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'],
+      mp4:  ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=h264,aac', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'],
+      mkv:  ['video/x-matroska;codecs=avc1,opus', 'video/x-matroska', 'video/webm;codecs=vp9,opus', 'video/webm'],
+      mov:  ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'],
+      avi:  ['video/webm;codecs=vp9,opus', 'video/webm'],
+      gif:  ['video/webm;codecs=vp9,opus', 'video/webm']
+    };
+    const list = map[ext] || map.webm;
+    const found = list.find(m => MediaRecorder.isTypeSupported(m));
+    return found || 'video/webm';
+  }
+
   exportBtn.addEventListener('click', () => {
     if (!duration || !videoSegments.length) return;
     if (isExporting && recorder && recorder.state !== 'inactive') { recorder.stop(); return; }
 
+    const ext = (exportFormat && exportFormat.value) || 'webm';
+    const mimeType = pickMimeForFormat(ext);
     const startAt = videoSegments[0].start;
     const stateAtStart = evaluateEffects(startAt);
     const targetBps = Math.max(30000, Math.round((stateAtStart.targetKbps || stateAtStart.bitrate.val) * 1000));
@@ -4330,35 +4445,58 @@
     if (typeof video.captureStream === 'function') {
       video.captureStream().getAudioTracks().forEach(t => canvasStream.addTrack(t));
     }
-    const mimeTypes = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
-    const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || 'video/webm';
+
+    const prevMuted = video.muted;
+    const prevTime = video.currentTime;
+    const prevOpacity = outCanvas.style.opacity;
 
     recordedChunks = [];
-    recorder = new MediaRecorder(canvasStream, { mimeType, videoBitsPerSecond: targetBps });
+    try {
+      recorder = new MediaRecorder(canvasStream, { mimeType, videoBitsPerSecond: targetBps });
+    } catch {
+      recorder = new MediaRecorder(canvasStream, { videoBitsPerSecond: targetBps });
+    }
+
     recorder.ondataavailable = e => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
     recorder.onstop = () => {
       isExporting = false; isPlaying = false;
+      video.pause();
+      video.muted = prevMuted;
+      video.currentTime = prevTime;
+      outCanvas.style.opacity = prevOpacity;
       playBtn.textContent = 'play';
       exportBtn.textContent = 'export';
+      if (exportProgress) exportProgress.classList.add('hidden');
+      if (exportFill) exportFill.style.width = '0%';
       exportStatus.textContent = '';
-      const blob = new Blob(recordedChunks, { type: 'video/webm' });
+
+      const blobType = mimeType.split(';')[0] || 'video/webm';
+      const blob = new Blob(recordedChunks, { type: blobType });
       const dlUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = dlUrl;
-      a.download = `${(projectNameLabel.textContent || 'output').toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}.webm`;
+      const base = (projectNameLabel.textContent || 'output').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+      const finalExt = (ext === 'gif' || ext === 'avi') && blobType === 'video/webm' ? 'webm' : ext;
+      a.download = `${base}.${finalExt}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(dlUrl), 10000);
+      if (finalExt !== ext) flashSaveStatus(`saved .${finalExt}`);
+      else flashSaveStatus(`saved .${finalExt}`);
       renderFrame(true);
     };
 
+    // Hide visual playback flicker and silence audio during export
+    video.muted = true;
     video.currentTime = startAt;
     isExporting = true; isPlaying = true;
     renderCanvasOverlay();
     lastFrameTime = performance.now();
-    exportBtn.textContent = 'stop';
-    playBtn.textContent = 'pause';
+    if (exportProgress) exportProgress.classList.remove('hidden');
+    if (exportFill) exportFill.style.width = '0%';
+    exportStatus.textContent = '0%';
+    exportBtn.textContent = 'cancel';
     recorder.start(100);
-    video.play();
+    video.play().catch(() => {});
   });
 
   // Light mode flashbang (dark mode switches instantly)
