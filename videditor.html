@@ -3180,22 +3180,17 @@
         });
       }
     };
-    // Render thin non-editable video reference strip on image tracks so you can align images to the video
-    if (duration && videoSegments.length) {
-      const addVideoStrip = (trackEl) => {
-        if (!trackEl) return;
-        trackEl.querySelectorAll('.ref-video-strip').forEach(el => el.remove());
+    // Render thin non-editable video reference strip on the single image group header row
+    if (imageSummaryTrackEl) {
+      imageSummaryTrackEl.querySelectorAll('.ref-video-strip').forEach(el => el.remove());
+      if (duration && videoSegments.length) {
         videoSegments.forEach(seg => {
           const strip = document.createElement('div');
           strip.className = 'ref-video-strip';
           strip.style.left = (seg.start / duration) * 100 + '%';
           strip.style.width = Math.max(((seg.end - seg.start) / duration) * 100, 0.3) + '%';
-          trackEl.appendChild(strip);
+          imageSummaryTrackEl.appendChild(strip);
         });
-      };
-      addVideoStrip(imageSummaryTrackEl);
-      if (imageExpanded) {
-        imageLayers.forEach(l => addVideoStrip(laneTrackEls['I' + l.id]));
       }
     }
 
