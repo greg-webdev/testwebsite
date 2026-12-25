@@ -4255,6 +4255,15 @@
     if (state.blur.val > 0) fp.push(`blur(${Math.max(0, Math.min(250, state.blur.val))}px)`);
     const filterStr = fp.length ? fp.join(' ') : 'none';
 
+    const shakeAmt = Math.max(0, state.shake.val);
+    let shakeOx = 0, shakeOy = 0;
+    if (shakeAmt > 0) {
+      const spd = Math.max(1, state.shake.opts.speed || 12);
+      const t = curTime * spd;
+      shakeOx = (Math.sin(t * 7.3) + Math.cos(t * 13.1)) * 0.5 * shakeAmt;
+      shakeOy = (Math.cos(t * 9.7) + Math.sin(t * 11.3)) * 0.5 * shakeAmt;
+    }
+
     if (hasVideoFrame) {
       workCtx.filter = filterStr;
       workCtx.drawImage(video, 0, 0, sw, sh);
@@ -4264,7 +4273,6 @@
       outCtx.fillStyle = '#000000';
       outCtx.fillRect(0, 0, vw, vh);
       const segRot = sampleSegmentKeyframes(activeSeg, curTime).rotate || 0;
-      const shakeAmt = Math.max(0, state.shake.val);
       outCtx.save();
       if (segRot) {
         outCtx.translate(vw / 2, vh / 2);
@@ -4272,12 +4280,8 @@
         outCtx.translate(-vw / 2, -vh / 2);
       }
       if (shakeAmt > 0) {
-        const spd = Math.max(1, state.shake.opts.speed || 12);
-        const t = curTime * spd;
-        const ox = (Math.sin(t * 7.3) + Math.cos(t * 13.1)) * 0.5 * shakeAmt;
-        const oy = (Math.cos(t * 9.7) + Math.sin(t * 11.3)) * 0.5 * shakeAmt;
         const pad = Math.min(shakeAmt, Math.min(vw, vh) * 0.15);
-        outCtx.drawImage(workCanvas, ox - pad, oy - pad, vw + pad * 2, vh + pad * 2);
+        outCtx.drawImage(workCanvas, shakeOx - pad, shakeOy - pad, vw + pad * 2, vh + pad * 2);
       } else {
         outCtx.drawImage(workCanvas, 0, 0, vw, vh);
       }
@@ -4288,9 +4292,10 @@
       outCtx.fillRect(0, 0, vw, vh);
     }
 
-    // Draw image overlays & text overlays with fx='on' BEFORE pixel/post effects so ALL filters apply to them
+    // Draw image overlays & text overlays with fx='on' BEFORE pixel/post effects so ALL filters + shake apply to them
     if (state.image && state.image.active && state.image.active.length) {
       outCtx.save();
+      if (shakeAmt > 0) outCtx.translate(shakeOx, shakeOy);
       if (filterStr !== 'none') outCtx.filter = filterStr;
       state.image.active.forEach(({ clip, val, x, y, rotate }) => applyImageOverlay(clip, val, vw, vh, x, y, rotate));
       outCtx.filter = 'none';
@@ -4300,6 +4305,7 @@
       const fxTexts = state.text.active.filter(({ clip }) => clip.opts && clip.opts.fx === 'on');
       if (fxTexts.length) {
         outCtx.save();
+        if (shakeAmt > 0) outCtx.translate(shakeOx, shakeOy);
         if (filterStr !== 'none') outCtx.filter = filterStr;
         fxTexts.forEach(({ clip, val, x, y, rotate }) => applyTextOverlay(clip, val, vw, vh, x, y, rotate));
         outCtx.filter = 'none';
@@ -5648,6 +5654,7 @@
     if (obj.o && typeof obj.o === 'object') proj.defaultOpts = { ...proj.defaultOpts, ...obj.o };
     proj.timelineZoom = Math.max(MIN_ZOOM, Math.min(getMaxZoom(), Number(obj.z) || 1));
     if (obj.v || obj.vn) {
+      
       proj.videoMeta = { name: obj.vn || 'shared video', url: obj.v || '', size: 0, duration: 0, width: 0, height: 0, kbps: 1200 };
     }
     return proj;
