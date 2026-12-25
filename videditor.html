@@ -1114,6 +1114,14 @@
           <option value="gif">gif</option>
         </select>
         <button id="exportBtn" disabled>export</button>
+        <select class="format-sel" id="parallelCount" title="parallel streams (experimental)">
+          <option value="2">2x</option>
+          <option value="4" selected>4x</option>
+          <option value="8">8x</option>
+          <option value="16">16x</option>
+        </select>
+        <button id="parallelExportBtn" disabled title="experimental parallel chunk export (merges into 1 webm)">parallel</button>
+        <button id="ffmpegBtn" disabled title="generate fast ffmpeg command">ffmpeg</button>
       </div>
     </div>
   </div>
@@ -1200,6 +1208,23 @@
     <div class="share-foot">
       <button id="relinkSkipBtn">skip</button>
       <button id="relinkPickBtn" class="active">select file</button>
+    </div>
+  </div>
+</div>
+
+<div class="share-overlay hidden" id="ffmpegOverlay">
+  <div class="share-box" style="max-width:560px">
+    <div class="share-head">
+      <span>ffmpeg command (fast native export)</span>
+      <button id="closeFfmpegBtn">close</button>
+    </div>
+    <div class="share-note">paste this into terminal / powershell in the same folder as your video file to render at full cpu/gpu speed.</div>
+    <div class="share-field">
+      <textarea id="ffmpegCmdOut" readonly rows="5" style="width:100%;background:var(--bg);color:var(--text-bright);border:1px solid var(--border);border-radius:2px;padding:6px 8px;font-family:inherit;font-size:10px;outline:none;resize:vertical;"></textarea>
+    </div>
+    <div class="share-foot">
+      <span class="status" id="ffmpegStatus"></span>
+      <button id="copyFfmpegBtn" class="active">copy command</button>
     </div>
   </div>
 </div>
@@ -1396,6 +1421,14 @@
   const exportFill = document.getElementById('exportFill');
   const exportFormat = document.getElementById('exportFormat');
   const exportBtn = document.getElementById('exportBtn');
+  const parallelCount = document.getElementById('parallelCount');
+  const parallelExportBtn = document.getElementById('parallelExportBtn');
+  const ffmpegBtn = document.getElementById('ffmpegBtn');
+  const ffmpegOverlay = document.getElementById('ffmpegOverlay');
+  const closeFfmpegBtn = document.getElementById('closeFfmpegBtn');
+  const ffmpegCmdOut = document.getElementById('ffmpegCmdOut');
+  const ffmpegStatus = document.getElementById('ffmpegStatus');
+  const copyFfmpegBtn = document.getElementById('copyFfmpegBtn');
 
   const timelineScroll = document.getElementById('timelineScroll');
   const zoomLabel = document.getElementById('zoomLabel');
@@ -4620,6 +4653,8 @@
     muteBtn.disabled = false;
     splitBtn.disabled = false;
     exportBtn.disabled = false;
+    parallelExportBtn.disabled = false;
+    ffmpegBtn.disabled = false;
     updateTimelineZoom();
     buildLanes();
     renderRuler();
@@ -4928,199 +4963,7 @@
     return found || 'video/webm';
   }
 
-  // --- Fast Offline WebCodecs VP8 + Self-Contained EBML WebM Muxer (NO real-time playback!) ---
-  function ebmlVint(num) {
-    if (num < 0x7F) return new Uint8Array([0x80 | num]);
-    if (num < 0x3FFF) return new Uint8Array([0x40 | (num >> 8), num & 0xFF]);
-    if (num < 0x1FFFFF) return new Uint8Array([0x20 | (num >> 16), (num >> 8) & 0xFF, num & 0xFF]);
-    if (num < 0x0FFFFFFF) return new Uint8Array([0x10 | (num >> 24), (num >> 16) & 0xFF, (num >> 8) & 0xFF, num & 0xFF]);
-    return new Uint8Array([0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
-  }
-  function ebmlUint(n) {
-    const out = [];
-    let v = Math.max(0, Math.floor(n));
-    do { out.unshift(v & 0xFF); v = Math.floor(v / 256); } while (v > 0);
-    return new Uint8Array(out);
-  }
-  function ebmlFloat64(n) {
-    const b = new ArrayBuffer(8);
-    new DataView(b).setFloat64(0, n, false);
-    return new Uint8Array(b);
-  }
-  function concatU8(arr) {
-    let total = 0;
-    for (const a of arr) total += a.length;
-    const out = new Uint8Array(total);
-    let off = 0;
-    for (const a of arr) { out.set(a, off); off += a.length; }
-    return out;
-  }
-  function ebmlEl(idBytes, payload) {
-    return concatU8([new Uint8Array(idBytes), ebmlVint(payload.length), payload]);
-  }
-  function createMiniWebMMuxer(width, height, durationMs) {
-    const ebmlHeader = ebmlEl([0x1A, 0x45, 0xDF, 0xA3], concatU8([
-      ebmlEl([0x42, 0x86], ebmlUint(1)),
-      ebmlEl([0x42, 0xF7], ebmlUint(1)),
-      ebmlEl([0x42, 0xF2], ebmlUint(4)),
-      ebmlEl([0x42, 0xF3], ebmlUint(8)),
-      ebmlEl([0x42, 0x82], new TextEncoder().encode('webm')),
-      ebmlEl([0x42, 0x87], ebmlUint(2)),
-      ebmlEl([0x42, 0x85], ebmlUint(2))
-    ]));
-    const info = ebmlEl([0x15, 0x49, 0xA9, 0x66], concatU8([
-      ebmlEl([0x2A, 0xD7, 0xB1], ebmlUint(1000000)),
-      ebmlEl([0x44, 0x89], ebmlFloat64(durationMs))
-    ]));
-    const tracks = ebmlEl([0x16, 0x54, 0xAE, 0x6B], ebmlEl([0xAE], concatU8([
-      ebmlEl([0xD7], ebmlUint(1)),
-      ebmlEl([0x73, 0xC5], ebmlUint(1)),
-      ebmlEl([0x83], ebmlUint(1)),
-      ebmlEl([0x86], new TextEncoder().encode('V_VP8')),
-      ebmlEl([0xE0], concatU8([
-        ebmlEl([0xB0], ebmlUint(width)),
-        ebmlEl([0xBA], ebmlUint(height))
-      ]))
-    ])));
-    const parts = [
-      ebmlHeader,
-      new Uint8Array([0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]),
-      info,
-      tracks
-    ];
-    let clusterTime = -1;
-    let clusterBlocks = [];
-    const flushCluster = () => {
-      if (!clusterBlocks.length) return;
-      const payload = concatU8([ebmlEl([0xE7], ebmlUint(clusterTime)), ...clusterBlocks]);
-      parts.push(ebmlEl([0x1F, 0x43, 0xB6, 0x75], payload));
-      clusterBlocks = [];
-    };
-    return {
-      addChunk(data, isKey, timestampUs) {
-        const ms = Math.max(0, Math.round(timestampUs / 1000));
-        if (clusterTime < 0 || (isKey && ms - clusterTime >= 1000) || ms - clusterTime > 30000) {
-          flushCluster();
-          clusterTime = ms;
-        }
-        const rel = ms - clusterTime;
-        const header = new Uint8Array([0x81, (rel >> 8) & 0xFF, rel & 0xFF, isKey ? 0x80 : 0x00]);
-        clusterBlocks.push(ebmlEl([0xA3], concatU8([header, data])));
-      },
-      finalize() {
-        flushCluster();
-        return new Blob(parts, { type: 'video/webm' });
-      }
-    };
-  }
-
   let exportCancelFlag = false;
-
-  async function exportOfflineWebCodecs(ext) {
-    const startAt = videoSegments.length ? Math.min(...videoSegments.map(s => s.start)) : 0;
-    const endAt = Math.max(startAt + 0.1, getContentEnd());
-    const stateAtStart = evaluateEffects(startAt);
-    const fps = Math.max(10, Math.min(30, Math.round(stateAtStart.fpsCap.val || 30)));
-    const targetBps = Math.max(30000, Math.round((stateAtStart.targetKbps || stateAtStart.bitrate.val) * 1000));
-    const size = getPreviewSize(video.videoWidth || outCanvas.width || 640, video.videoHeight || outCanvas.height || 360);
-    // VP8 requires even dimensions
-    const vw = Math.max(2, size.w & ~1);
-    const vh = Math.max(2, size.h & ~1);
-    outCanvas.width = vw; outCanvas.height = vh;
-
-    const muxer = createMiniWebMMuxer(vw, vh, (endAt - startAt) * 1000);
-    const encoder = new VideoEncoder({
-      output: (chunk) => {
-        const data = new Uint8Array(chunk.byteLength);
-        chunk.copyTo(data);
-        muxer.addChunk(data, chunk.type === 'key', chunk.timestamp);
-      },
-      error: (err) => { console.error(err); exportCancelFlag = true; }
-    });
-    encoder.configure({ codec: 'vp8', width: vw, height: vh, bitrate: targetBps, framerate: fps });
-
-    const prevTime = timelineTime;
-    const prevMuted = video.muted;
-    video.pause();
-    video.muted = true;
-    isExporting = true;
-    isPlaying = false;
-    exportCancelFlag = false;
-    renderCanvasOverlay();
-    if (exportProgress) exportProgress.classList.remove('hidden');
-    if (exportFill) exportFill.style.width = '0%';
-    exportStatus.textContent = '0%';
-    exportBtn.textContent = 'cancel';
-
-    const seekOnce = t => new Promise(resolve => {
-      if (Math.abs(video.currentTime - t) < 0.02 && video.readyState >= 2) { resolve(); return; }
-      let done = false;
-      const fin = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(tm);
-        video.removeEventListener('seeked', fin);
-        resolve();
-      };
-      const tm = setTimeout(fin, 400);
-      video.addEventListener('seeked', fin);
-      video.currentTime = t;
-    });
-
-    const totalFrames = Math.max(1, Math.ceil((endAt - startAt) * fps));
-    const frameDurUs = Math.round(1e6 / fps);
-    for (let i = 0; i < totalFrames; i++) {
-      if (exportCancelFlag) break;
-      const tlT = startAt + i / fps;
-      timelineTime = tlT;
-      const seg = getActiveSegment(tlT);
-      if (seg && video.src) {
-        await seekOnce(getMappedSourceTime(seg, tlT));
-      }
-      renderFrame(true);
-      const vf = new VideoFrame(outCanvas, { timestamp: i * frameDurUs, duration: frameDurUs });
-      encoder.encode(vf, { keyFrame: i % (fps * 2) === 0 });
-      vf.close();
-
-      if (encoder.encodeQueueSize > 8) {
-        await encoder.flush();
-      }
-      if (i % 2 === 0 || i === totalFrames - 1) {
-        const pct = Math.min(100, Math.round(((i + 1) / totalFrames) * 100));
-        if (exportFill) exportFill.style.width = pct + '%';
-        exportStatus.textContent = `${pct}%`;
-        await new Promise(r => setTimeout(r, 0));
-      }
-    }
-
-    await encoder.flush();
-    encoder.close();
-
-    isExporting = false;
-    timelineTime = prevTime;
-    video.muted = prevMuted;
-    exportBtn.textContent = 'export';
-    if (exportProgress) exportProgress.classList.add('hidden');
-    if (exportFill) exportFill.style.width = '0%';
-    exportStatus.textContent = '';
-
-    if (!exportCancelFlag) {
-      const blob = muxer.finalize();
-      const dlUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = dlUrl;
-      const base = (projectNameLabel.textContent || 'output').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-      a.download = `${base}.webm`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(dlUrl), 10000);
-      flashSaveStatus('saved .webm');
-    } else {
-      flashSaveStatus('cancelled');
-    }
-    fitPreviewCanvas();
-    updatePlayheads();
-    renderFrame(true);
-  }
 
   exportBtn.addEventListener('click', () => {
     if (!duration && !clips.length && !videoSegments.length) return;
@@ -5131,29 +4974,20 @@
     }
 
     const ext = (exportFormat && exportFormat.value) || 'webm';
-    if (typeof VideoEncoder === 'function' && typeof VideoFrame === 'function') {
-      exportOfflineWebCodecs(ext).catch(() => {
-        isExporting = false;
-        exportBtn.textContent = 'export';
-        if (exportProgress) exportProgress.classList.add('hidden');
-        flashSaveStatus('export failed');
-      });
-      return;
-    }
-
-    // Fallback: MediaRecorder when WebCodecs is unavailable
     const mimeType = pickMimeForFormat(ext);
-    const startAt = videoSegments.length ? videoSegments[0].start : 0;
+    const startAt = videoSegments.length ? Math.min(...videoSegments.map(s => s.start)) : 0;
+    const endAt = Math.max(startAt + 0.1, getContentEnd());
     const stateAtStart = evaluateEffects(startAt);
     const targetBps = Math.max(30000, Math.round((stateAtStart.targetKbps || stateAtStart.bitrate.val) * 1000));
-    const canvasStream = outCanvas.captureStream(Math.max(1, Math.min(60, stateAtStart.fpsCap.val)));
+    const fps = Math.max(15, Math.min(30, Math.round(stateAtStart.fpsCap.val || 30)));
+    const canvasStream = outCanvas.captureStream(fps);
     if (typeof video.captureStream === 'function') {
       video.captureStream().getAudioTracks().forEach(t => canvasStream.addTrack(t));
     }
 
     const prevMuted = video.muted;
-    const prevTime = video.currentTime;
-    const prevOpacity = outCanvas.style.opacity;
+    const prevTime = timelineTime;
+    const prevRate = video.playbackRate;
 
     recordedChunks = [];
     try {
@@ -5167,39 +5001,425 @@
       isExporting = false; isPlaying = false;
       video.pause();
       video.muted = prevMuted;
-      video.currentTime = prevTime;
-      outCanvas.style.opacity = prevOpacity;
+      video.playbackRate = prevRate;
+      timelineTime = prevTime;
       playBtn.textContent = 'play';
       exportBtn.textContent = 'export';
       if (exportProgress) exportProgress.classList.add('hidden');
       if (exportFill) exportFill.style.width = '0%';
       exportStatus.textContent = '';
 
-      const blobType = mimeType.split(';')[0] || 'video/webm';
-      const blob = new Blob(recordedChunks, { type: blobType });
-      const dlUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = dlUrl;
-      const base = (projectNameLabel.textContent || 'output').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-      const finalExt = (ext === 'gif' || ext === 'avi') && blobType === 'video/webm' ? 'webm' : ext;
-      a.download = `${base}.${finalExt}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(dlUrl), 10000);
-      flashSaveStatus(`saved .${finalExt}`);
+      if (!exportCancelFlag && recordedChunks.length) {
+        const blobType = mimeType.split(';')[0] || 'video/webm';
+        const blob = new Blob(recordedChunks, { type: blobType });
+        const dlUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = dlUrl;
+        const base = (projectNameLabel.textContent || 'output').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+        const finalExt = (ext === 'gif' || ext === 'avi') && blobType === 'video/webm' ? 'webm' : ext;
+        a.download = `${base}.${finalExt}`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 10000);
+        flashSaveStatus(`saved .${finalExt}`);
+      } else {
+        flashSaveStatus('cancelled');
+      }
+      exportCancelFlag = false;
+      fitPreviewCanvas();
+      updatePlayheads();
       renderFrame(true);
     };
 
+    // Sequential hardware-accelerated decode & capture (zero frame-seek glitches, full audio!)
+    exportCancelFlag = false;
     video.muted = true;
-    video.currentTime = startAt;
-    isExporting = true; isPlaying = true;
+    timelineTime = startAt;
+    const firstSeg = getActiveSegment(startAt);
+    if (firstSeg && video.src) {
+      video.currentTime = getMappedSourceTime(firstSeg, startAt);
+    }
+    isExporting = true;
+    isPlaying = true;
+    lastTickNow = performance.now();
     renderCanvasOverlay();
-    lastFrameTime = performance.now();
     if (exportProgress) exportProgress.classList.remove('hidden');
     if (exportFill) exportFill.style.width = '0%';
     exportStatus.textContent = '0%';
     exportBtn.textContent = 'cancel';
     recorder.start(1000);
-    video.play().catch(() => {});
+    if (firstSeg && video.src) {
+      video.play().catch(() => {});
+    }
+  });
+
+  // --- Experimental Parallel Stream Export (spawns multiple hidden video+canvas+MediaRecorder workers) ---
+  let parallelWorkers = [];
+
+  // Fast pure-JS EBML WebM Cluster Joiner (no re-encoding, <1s!)
+  function readEbmlVint(buf, pos) {
+    const first = buf[pos];
+    if (!first) return null;
+    let len = 1, mask = 0x80;
+    while (len <= 8 && (first & mask) === 0) { mask >>= 1; len++; }
+    if (len > 8 || pos + len > buf.length) return null;
+    let val = first & (mask - 1);
+    let unknown = (val === (mask - 1));
+    for (let i = 1; i < len; i++) {
+      val = val * 256 + buf[pos + i];
+      if (buf[pos + i] !== 0xFF) unknown = false;
+    }
+    return { val, len, unknown };
+  }
+
+  function encodeEbmlVint(num) {
+    if (num < 0x7F) return new Uint8Array([0x80 | num]);
+    if (num < 0x3FFF) return new Uint8Array([0x40 | (num >> 8), num & 0xFF]);
+    if (num < 0x1FFFFF) return new Uint8Array([0x20 | (num >> 16), (num >> 8) & 0xFF, num & 0xFF]);
+    if (num < 0x0FFFFFFF) return new Uint8Array([0x10 | (num >> 24), (num >> 16) & 0xFF, (num >> 8) & 0xFF, num & 0xFF]);
+    const out = new Uint8Array(8);
+    out[0] = 0x01;
+    let v = num;
+    for (let i = 7; i >= 1; i--) { out[i] = v & 0xFF; v = Math.floor(v / 256); }
+    return out;
+  }
+
+  async function joinWebmBlobs(items) {
+    if (!items.length) return null;
+    if (items.length === 1) return items[0].blob;
+
+    const firstBuf = new Uint8Array(await items[0].blob.arrayBuffer());
+    const outParts = [firstBuf];
+
+    for (let pIdx = 1; pIdx < items.length; pIdx++) {
+      const { blob, offsetMs } = items[pIdx];
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      const off = Math.max(0, Math.round(offsetMs));
+
+      // Scan for every Cluster (1F 43 B6 75)
+      const clusterStarts = [];
+      for (let i = 0; i < buf.length - 8; i++) {
+        if (buf[i] === 0x1F && buf[i + 1] === 0x43 && buf[i + 2] === 0xB6 && buf[i + 3] === 0x75) {
+          clusterStarts.push(i);
+        }
+      }
+
+      for (let ci = 0; ci < clusterStarts.length; ci++) {
+        const cStart = clusterStarts[ci];
+        const szV = readEbmlVint(buf, cStart + 4);
+        if (!szV) continue;
+        const bodyStart = cStart + 4 + szV.len;
+        const bodyEnd = (!szV.unknown && bodyStart + szV.val <= buf.length)
+          ? bodyStart + szV.val
+          : (ci + 1 < clusterStarts.length ? clusterStarts[ci + 1] : buf.length);
+        if (bodyEnd <= bodyStart) continue;
+
+        // Locate Timecode element (0xE7) near start of cluster body
+        let tcPos = -1, tcLen = 0, tcVal = 0, tcDataEnd = -1;
+        for (let j = bodyStart; j < Math.min(bodyEnd - 2, bodyStart + 24); j++) {
+          if (buf[j] === 0xE7) {
+            const tv = readEbmlVint(buf, j + 1);
+            if (tv && !tv.unknown && tv.val >= 1 && tv.val <= 8 && j + 1 + tv.len + tv.val <= bodyEnd) {
+              tcPos = j;
+              tcLen = tv.val;
+              tcDataEnd = j + 1 + tv.len + tv.val;
+              for (let k = 0; k < tcLen; k++) tcVal = tcVal * 256 + buf[j + 1 + tv.len + k];
+            }
+            break;
+          }
+        }
+
+        if (tcPos === -1) {
+          outParts.push(buf.subarray(cStart, bodyEnd));
+          continue;
+        }
+
+        const newTc = tcVal + off;
+        const tcBytes = new Uint8Array([
+          0xE7, 0x84,
+          (newTc >>> 24) & 0xFF,
+          (newTc >>> 16) & 0xFF,
+          (newTc >>> 8) & 0xFF,
+          newTc & 0xFF
+        ]);
+        const beforeTc = buf.subarray(bodyStart, tcPos);
+        const afterTc = buf.subarray(tcDataEnd, bodyEnd);
+        const newBodyLen = beforeTc.length + tcBytes.length + afterTc.length;
+
+        outParts.push(new Uint8Array([0x1F, 0x43, 0xB6, 0x75]));
+        outParts.push(encodeEbmlVint(newBodyLen));
+        if (beforeTc.length) outParts.push(beforeTc);
+        outParts.push(tcBytes);
+        if (afterTc.length) outParts.push(afterTc);
+      }
+    }
+
+    return new Blob(outParts, { type: 'video/webm' });
+  }
+
+  async function runParallelExport() {
+    if (!video.src || !duration) return;
+    if (isExporting) {
+      exportCancelFlag = true;
+      parallelWorkers.forEach(w => { try { if (w.rec && w.rec.state !== 'inactive') w.rec.stop(); w.vid.pause(); } catch {} });
+      return;
+    }
+
+    const startAt = videoSegments.length ? Math.min(...videoSegments.map(s => s.start)) : 0;
+    const endAt = Math.max(startAt + 0.5, getContentEnd());
+    const totalDur = endAt - startAt;
+    const requested = Math.max(2, Math.min(16, Number((parallelCount && parallelCount.value) || 4)));
+    const streamCount = Math.max(1, Math.min(requested, Math.ceil(totalDur / 2)));
+    const chunkDur = totalDur / streamCount;
+    const ext = (exportFormat && exportFormat.value) || 'webm';
+    const mimeType = pickMimeForFormat(ext);
+    const size = getPreviewSize(video.videoWidth || 640, video.videoHeight || 360);
+    const vw = size.w, vh = size.h;
+    const stateAtStart = evaluateEffects(startAt);
+    const targetBps = Math.max(30000, Math.round((stateAtStart.targetKbps || stateAtStart.bitrate.val) * 1000));
+    const fps = Math.max(15, Math.min(30, Math.round(stateAtStart.fpsCap.val || 30)));
+    const baseName = (projectNameLabel.textContent || 'output').toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'output';
+
+    isExporting = true;
+    exportCancelFlag = false;
+    parallelWorkers = [];
+    if (exportProgress) exportProgress.classList.remove('hidden');
+    if (exportFill) exportFill.style.width = '0%';
+    exportStatus.textContent = `0% (${streamCount}x)`;
+    parallelExportBtn.textContent = 'cancel';
+    exportBtn.disabled = true;
+
+    const progresses = new Array(streamCount).fill(0);
+    const updateTotalPct = () => {
+      const avg = Math.round((progresses.reduce((a, b) => a + b, 0) / streamCount) * 100);
+      if (exportFill) exportFill.style.width = avg + '%';
+      exportStatus.textContent = `${avg}% (${streamCount}x)`;
+    };
+
+    const runChunk = (idx) => new Promise(resolve => {
+      const cs = startAt + idx * chunkDur;
+      const ce = idx === streamCount - 1 ? endAt : cs + chunkDur;
+      const vid = document.createElement('video');
+      vid.src = video.src;
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.crossOrigin = 'anonymous';
+      vid.preload = 'auto';
+
+      const cv = document.createElement('canvas');
+      cv.width = vw; cv.height = vh;
+      const cx = cv.getContext('2d');
+      const wk = document.createElement('canvas');
+      wk.width = vw; wk.height = vh;
+      const wx = wk.getContext('2d');
+
+      const chunks = [];
+      let rec = null;
+      let rafId = null;
+      const worker = { vid, rec: null };
+      parallelWorkers.push(worker);
+
+      const finish = (blob) => {
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch {}
+        progresses[idx] = 1;
+        updateTotalPct();
+        resolve({ idx, blob, offsetMs: Math.round((cs - startAt) * 1000) });
+      };
+
+      const startRec = () => {
+        if (exportCancelFlag) { finish(null); return; }
+        const stream = cv.captureStream(fps);
+        try { rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: targetBps }); }
+        catch { rec = new MediaRecorder(stream, { videoBitsPerSecond: targetBps }); }
+        worker.rec = rec;
+        rec.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+        rec.onstop = () => {
+          const blob = (!exportCancelFlag && chunks.length) ? new Blob(chunks, { type: mimeType.split(';')[0] || 'video/webm' }) : null;
+          finish(blob);
+        };
+        rec.start(1000);
+        vid.play().catch(() => {});
+
+        const drawLoop = () => {
+          if (exportCancelFlag) { if (rec && rec.state !== 'inactive') rec.stop(); return; }
+          const curT = vid.currentTime;
+          const p = Math.max(0, Math.min(1, (curT - cs) / Math.max(0.1, ce - cs)));
+          progresses[idx] = p;
+          updateTotalPct();
+
+          // Render frame + basic filters + overlays
+          const st = evaluateEffects(curT);
+          const fp = [];
+          if (st.saturation.val !== 100) fp.push(`saturate(${Math.max(0, st.saturation.val)}%)`);
+          if (st.contrast.val !== 100) fp.push(`contrast(${Math.max(0, st.contrast.val)}%)`);
+          if (st.brightness.val !== 100) fp.push(`brightness(${Math.max(0, st.brightness.val)}%)`);
+          if (st.hue.val !== 0) fp.push(`hue-rotate(${st.hue.val}deg)`);
+          if (st.invert.val > 0) fp.push(`invert(${Math.max(0, Math.min(100, st.invert.val))}%)`);
+          if (st.sepia.val > 0) fp.push(`sepia(${Math.max(0, Math.min(100, st.sepia.val))}%)`);
+          if (st.blur.val > 0) fp.push(`blur(${Math.max(0, Math.min(250, st.blur.val))}px)`);
+          const fStr = fp.length ? fp.join(' ') : 'none';
+
+          const rr = Math.max(0.05, Math.min(1, (st.targetResH || sourceResH) / Math.max(1, sourceResH || vw)));
+          const qs = Math.max(0.05, Math.min(1, st.quality.val * rr));
+          const sw = Math.max(2, Math.round(vw * qs));
+          const sh = Math.max(2, Math.round(vh * qs));
+          if (wk.width !== sw || wk.height !== sh) { wk.width = sw; wk.height = sh; }
+
+          cx.fillStyle = '#000000';
+          cx.fillRect(0, 0, vw, vh);
+          if (vid.readyState >= 2) {
+            wx.filter = fStr;
+            wx.drawImage(vid, 0, 0, sw, sh);
+            if (fStr !== 'none') wx.filter = 'none';
+            cx.imageSmoothingEnabled = st.quality.opts.pixelated !== 'pixelated';
+            cx.drawImage(wk, 0, 0, vw, vh);
+          }
+
+          if (curT >= ce || vid.ended) {
+            if (rec && rec.state !== 'inactive') rec.stop();
+            return;
+          }
+          rafId = requestAnimationFrame(drawLoop);
+        };
+        rafId = requestAnimationFrame(drawLoop);
+      };
+
+      vid.addEventListener('loadedmetadata', () => {
+        if (cs > 0.05) {
+          const onS = () => { vid.removeEventListener('seeked', onS); startRec(); };
+          vid.addEventListener('seeked', onS);
+          setTimeout(() => { if (!rec) startRec(); }, 1500);
+          try { vid.currentTime = cs; } catch { startRec(); }
+        } else {
+          startRec();
+        }
+      }, { once: true });
+      vid.addEventListener('error', () => finish(null), { once: true });
+    });
+
+    const results = await Promise.all(Array.from({ length: streamCount }, (_, i) => runChunk(i)));
+    const valid = results.filter(r => r && r.blob).sort((a, b) => a.idx - b.idx);
+
+    isExporting = false;
+    parallelWorkers = [];
+    parallelExportBtn.textContent = 'parallel';
+    exportBtn.disabled = false;
+    if (exportProgress) exportProgress.classList.add('hidden');
+    if (exportFill) exportFill.style.width = '0%';
+    exportStatus.textContent = '';
+
+    if (!exportCancelFlag && valid.length) {
+      exportStatus.textContent = 'joining...';
+      const merged = await joinWebmBlobs(valid);
+      if (merged) {
+        const dlUrl = URL.createObjectURL(merged);
+        const a = document.createElement('a');
+        a.href = dlUrl;
+        a.download = `${baseName}.webm`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 10000);
+        flashSaveStatus(`saved (${valid.length}x merged)`);
+      }
+    } else {
+      flashSaveStatus('cancelled');
+    }
+    exportCancelFlag = false;
+  }
+
+  parallelExportBtn.addEventListener('click', runParallelExport);
+
+  // --- FFmpeg Command Generator (fast native multi-core / GPU export) ---
+  function buildFfmpegCommand() {
+    const inName = (currentVideoMeta && currentVideoMeta.name) ? currentVideoMeta.name : 'input.webm';
+    const ext = (exportFormat && exportFormat.value) || 'mp4';
+    const outExt = ext === 'gif' ? 'gif' : ext;
+    const base = (projectNameLabel.textContent || 'output').toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'output';
+    const outName = `${base}.${outExt}`;
+
+    const startAt = videoSegments.length ? Math.min(...videoSegments.map(s => s.start)) : 0;
+    const endAt = videoSegments.length ? Math.max(...videoSegments.map(s => s.end)) : duration;
+    const st = evaluateEffects(startAt);
+    const seg = getActiveSegment(startAt);
+
+    const vf = [];
+    const af = [];
+
+    // Scale / resolution
+    const resRatio = Math.max(0.05, Math.min(1, (st.targetResH || sourceResH) / Math.max(1, sourceResH || 720)));
+    const scale = Math.max(0.05, Math.min(1, st.quality.val * resRatio));
+    if (scale < 0.99) {
+      const targetH = Math.max(2, Math.round((sourceResH || 720) * scale / 2) * 2);
+      const flags = st.quality.opts.pixelated === 'pixelated' ? 'neighbor' : 'bicubic';
+      vf.push(`scale=-2:${targetH}:flags=${flags}`);
+    }
+
+    // Color filters
+    const sat = Math.max(0, st.saturation.val / 100);
+    const con = Math.max(0, st.contrast.val / 100);
+    const bri = (st.brightness.val - 100) / 100;
+    if (Math.abs(sat - 1) > 0.01 || Math.abs(con - 1) > 0.01 || Math.abs(bri) > 0.01) {
+      vf.push(`eq=saturation=${sat.toFixed(2)}:contrast=${con.toFixed(2)}:brightness=${bri.toFixed(2)}`);
+    }
+    if (st.hue.val) vf.push(`hue=h=${Math.round(st.hue.val)}`);
+    if (st.invert.val > 0) vf.push('negate');
+    if (st.sepia.val > 0) vf.push('colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131');
+    if (st.blur.val > 0) vf.push(`gblur=sigma=${Math.min(50, st.blur.val).toFixed(1)}`);
+
+    // Rotation
+    const rotDeg = seg ? (Number(seg.rotate) || 0) : 0;
+    if (rotDeg) vf.push(`rotate=${(rotDeg * Math.PI / 180).toFixed(4)}`);
+
+    // Speed
+    const speed = seg ? Math.max(0.25, Math.min(4, Number(seg.speed) || 1)) : 1;
+    if (Math.abs(speed - 1) > 0.01) {
+      vf.push(`setpts=${(1 / speed).toFixed(4)}*PTS`);
+      af.push(`atempo=${Math.max(0.5, Math.min(2, speed)).toFixed(2)}`);
+    }
+
+    // Censor bars (black / blur / pixelated approximated with drawbox)
+    if (st.censor && st.censor.active) {
+      st.censor.active.forEach(({ clip }) => {
+        const o = clip.opts || {};
+        const x = `iw*${((Number(o.x) || 0) / 100).toFixed(3)}`;
+        const y = `ih*${((Number(o.y) || 0) / 100).toFixed(3)}`;
+        const w = `iw*${((Number(o.w) || 20) / 100).toFixed(3)}`;
+        const h = `ih*${((Number(o.h) || 15) / 100).toFixed(3)}`;
+        vf.push(`drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=black@1:t=fill:enable='between(t,${clip.start.toFixed(2)},${clip.end.toFixed(2)})'`);
+      });
+    }
+
+    // FPS cap
+    if (st.fpsCap.val < 60) vf.push(`fps=${Math.max(1, Math.round(st.fpsCap.val))}`);
+
+    const args = ['ffmpeg', '-y'];
+    if (startAt > 0.05) args.push('-ss', startAt.toFixed(2));
+    if (endAt > startAt && duration > 0 && endAt < duration - 0.05) args.push('-to', endAt.toFixed(2));
+    args.push('-i', `"${inName}"`);
+    if (vf.length) args.push('-vf', `"${vf.join(',')}"`);
+    if (af.length) args.push('-af', `"${af.join(',')}"`);
+
+    const kbps = Math.max(30, Math.round(st.targetKbps || st.bitrate.val || 1200));
+    if (outExt === 'mp4' || outExt === 'mov' || outExt === 'mkv') {
+      args.push('-c:v', 'libx264', '-preset', 'veryfast', '-b:v', `${kbps}k`, '-c:a', 'aac');
+    } else if (outExt === 'webm') {
+      args.push('-c:v', 'libvpx', '-b:v', `${kbps}k`, '-deadline', 'realtime', '-cpu-used', '4', '-c:a', 'libopus');
+    } else if (outExt === 'avi') {
+      args.push('-c:v', 'mpeg4', '-b:v', `${kbps}k`, '-c:a', 'mp3');
+    }
+    args.push('-threads', '0', `"${outName}"`);
+    return args.join(' ');
+  }
+
+  ffmpegBtn.addEventListener('click', () => {
+    ffmpegCmdOut.value = buildFfmpegCommand();
+    ffmpegStatus.textContent = '';
+    ffmpegOverlay.classList.remove('hidden');
+  });
+  closeFfmpegBtn.addEventListener('click', () => ffmpegOverlay.classList.add('hidden'));
+  ffmpegOverlay.addEventListener('click', e => { if (e.target === ffmpegOverlay) ffmpegOverlay.classList.add('hidden'); });
+  copyFfmpegBtn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(ffmpegCmdOut.value); ffmpegStatus.textContent = 'copied!'; }
+    catch { ffmpegCmdOut.select(); document.execCommand('copy'); ffmpegStatus.textContent = 'copied!'; }
   });
 
   // Light mode flashbang (dark mode switches instantly)
@@ -5326,7 +5546,7 @@
     video.removeAttribute('src'); video.load();
     duration = 0;
     playBtn.disabled = true; stepBackBtn.disabled = true; stepFwdBtn.disabled = true;
-    muteBtn.disabled = true; splitBtn.disabled = true; exportBtn.disabled = true;
+    muteBtn.disabled = true; splitBtn.disabled = true; exportBtn.disabled = true; parallelExportBtn.disabled = true; ffmpegBtn.disabled = true;
     bgCanvas.classList.remove('active');
     outCtx.clearRect(0, 0, outCanvas.width, outCanvas.height);
     projectNameLabel.textContent = 'no project';
