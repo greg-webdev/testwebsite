@@ -1050,6 +1050,7 @@
       <span class="status" id="fileInfo">no file</span>
       <input type="file" id="fileInput" accept="video/*">
       <input type="file" id="audioFileInput" accept="audio/*">
+      <input type="file" id="imageFileInput" accept="image/*">
       <input type="file" id="importProjectInput" accept="application/json,.json">
     </div>
     <span class="topbar-center" id="projectNameLabel">no project</span>
@@ -1198,6 +1199,13 @@
       { key: 'y',       label: 'y (%)', type: 'range',  min: 0, max: 100, step: 1, def: 82 },
       { key: 'rotate',  label: 'rot °', type: 'range',  min: -180, max: 180, step: 1, def: 0 }
     ]},
+    { key: 'image',      label: 'image',      min: 0,    max: 100,  step: 1,    def: 0,    unit: '%',    sub: [
+      { key: 'x',        label: 'x (%)',    type: 'range',  min: 0, max: 100, step: 1, def: 30 },
+      { key: 'y',        label: 'y (%)',    type: 'range',  min: 0, max: 100, step: 1, def: 25 },
+      { key: 'w',        label: 'w (%)',    type: 'range',  min: 1, max: 100, step: 1, def: 35 },
+      { key: 'h',        label: 'h (%)',    type: 'range',  min: 1, max: 100, step: 1, def: 35 },
+      { key: 'rotate',   label: 'rot °',    type: 'range',  min: -180, max: 180, step: 1, def: 0 }
+    ]},
     { key: 'censor',     label: 'censor',     min: 0,    max: 100,  step: 1,    def: 0,    unit: '%',    sub: [
       { key: 'style',    label: 'style',    type: 'select', options: ['black', 'blur', 'pixelated'], def: 'black' },
       { key: 'strength', label: 'size/blr', type: 'range',  min: 1, max: 40,  step: 1, def: 14 },
@@ -1247,7 +1255,7 @@
   });
 
   // Core editor state
-  const PRIMARY_KEYS = ['text', 'censor'];
+  const PRIMARY_KEYS = ['text', 'censor', 'image'];
   const FILTER_DEFS = EFFECTS.filter(e => !PRIMARY_KEYS.includes(e.key));
 
   let videoTracks = [{ id: 1, name: 'video 1', hidden: false }];
@@ -1271,6 +1279,12 @@
   ];
   let layerIdSeq = 5;
   let filtersExpanded = false;
+  const imageEls = new Map(); // clipId -> HTMLImageElement (in-memory)
+  let imageLayers = [{ id: 1, name: 'image 1' }];
+  let imageLayerIdSeq = 2;
+  let imageExpanded = false;
+  let pendingImageLayerId = null;
+  let pendingImageStartTime = null;
   let textLayers = [{ id: 1, name: 'text 1' }];
   let textLayerIdSeq = 2;
   let textExpanded = false;
@@ -1329,6 +1343,7 @@
   const uploadPct = document.getElementById('uploadPct');
   const fileInput = document.getElementById('fileInput');
   const audioFileInput = document.getElementById('audioFileInput');
+  const imageFileInput = document.getElementById('imageFileInput');
   const importProjectInput = document.getElementById('importProjectInput');
 
   const homeBtn = document.getElementById('homeBtn');
@@ -1403,6 +1418,8 @@
       layerIdSeq,
       textLayers,
       textLayerIdSeq,
+      imageLayers,
+      imageLayerIdSeq,
       censorLayers,
       censorLayerIdSeq,
       clips,
@@ -1434,6 +1451,8 @@
       if (s.layerIdSeq) layerIdSeq = s.layerIdSeq;
       if (Array.isArray(s.textLayers)) textLayers = s.textLayers;
       if (s.textLayerIdSeq) textLayerIdSeq = s.textLayerIdSeq;
+      if (Array.isArray(s.imageLayers)) imageLayers = s.imageLayers;
+      if (s.imageLayerIdSeq) imageLayerIdSeq = s.imageLayerIdSeq;
       if (Array.isArray(s.censorLayers)) censorLayers = s.censorLayers;
       if (s.censorLayerIdSeq) censorLayerIdSeq = s.censorLayerIdSeq;
       clips = s.clips || [];
@@ -1836,6 +1855,9 @@
   let textSummaryTrackEl = null;
   let textSummaryPlayheadEl = null;
   let textSummaryValEl = null;
+  let imageSummaryTrackEl = null;
+  let imageSummaryPlayheadEl = null;
+  let imageSummaryValEl = null;
   let censorSummaryTrackEl = null;
   let censorSummaryPlayheadEl = null;
   let censorSummaryValEl = null;
@@ -1983,12 +2005,74 @@
     });
   }
 
+  function addImageFileToLayer(file, layerId, startTime = null) {
+    if (!file) return;
+    if (!imageLayers.length) imageLayers.push({ id: imageLayerIdSeq++, name: 'image 1' });
+    const tid = layerId || imageLayers[0].id;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      pushHistory();
+      const baseDur = duration > 0 ? Math.min(Math.max(duration * 0.2, 2), 6, duration) : 4;
+      const start = Math.max(0, startTime !== null ? startTime : timelineTime);
+      const end = start + baseDur;
+      maybeExtendDuration(end);
+      const aspect = img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1;
+      const wPct = Math.min(60, Math.max(12, 30));
+      const vAspect = (outCanvas.width && outCanvas.height) ? outCanvas.width / outCanvas.height : 16 / 9;
+      const hPct = Math.min(90, Math.max(8, Math.round(wPct * (vAspect / Math.max(0.1, aspect)))));
+      const clip = {
+        id: clipIdSeq++,
+        key: 'image',
+        layerId: tid,
+        start: Number(start.toFixed(2)),
+        end: Number(end.toFixed(2)),
+        value: 100,
+        resH: sourceResH,
+        kbps: sourceKbps,
+        fadeIn: 0,
+        fadeOut: 0,
+        opts: { name: file.name, x: Math.round(50 - wPct / 2), y: Math.round(50 - hPct / 2), w: wPct, h: hPct, rotate: 0 }
+      };
+      clips.push(clip);
+      imageEls.set(clip.id, img);
+      imageExpanded = true;
+      selectedType = 'clip';
+      selectedId = clip.id;
+      buildLanes();
+      renderClips();
+      updatePlayheads();
+      updateSelectionButtons();
+      renderFrame(true);
+      saveCurrentProject(false);
+      flashSaveStatus('image added');
+    };
+    img.src = url;
+  }
+
+  function promptAddImageToLayer(layerId, startTime = null) {
+    pendingImageLayerId = layerId;
+    pendingImageStartTime = startTime;
+    imageFileInput.click();
+  }
+
+  imageFileInput.addEventListener('change', e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    addImageFileToLayer(file, pendingImageLayerId, pendingImageStartTime);
+  });
+
   function addMultiLayer(kind) {
     pushHistory();
     if (kind === 'text') {
       const layer = { id: textLayerIdSeq++, name: `text ${textLayers.length + 1}` };
       textLayers.push(layer);
       textExpanded = true;
+    } else if (kind === 'image') {
+      const layer = { id: imageLayerIdSeq++, name: `image ${imageLayers.length + 1}` };
+      imageLayers.push(layer);
+      imageExpanded = true;
     } else if (kind === 'censor') {
       const layer = { id: censorLayerIdSeq++, name: `censor ${censorLayers.length + 1}` };
       censorLayers.push(layer);
@@ -2005,6 +2089,14 @@
     if (kind === 'text') {
       textLayers = textLayers.filter(l => l.id !== layerId);
       clips = clips.filter(c => !(c.key === 'text' && c.layerId === layerId));
+    } else if (kind === 'image') {
+      imageLayers = imageLayers.filter(l => l.id !== layerId);
+      clips.filter(c => c.key === 'image' && c.layerId === layerId).forEach(c => {
+        const im = imageEls.get(c.id);
+        if (im && im.src) URL.revokeObjectURL(im.src);
+        imageEls.delete(c.id);
+      });
+      clips = clips.filter(c => !(c.key === 'image' && c.layerId === layerId));
     } else if (kind === 'censor') {
       censorLayers = censorLayers.filter(l => l.id !== layerId);
       clips = clips.filter(c => !(c.key === 'censor' && c.layerId === layerId));
@@ -2043,6 +2135,10 @@
     if (key === 'text') {
       if (!textLayers.length) textLayers.push({ id: textLayerIdSeq++, name: 'text 1' });
       return textLayers[0];
+    }
+    if (key === 'image') {
+      if (!imageLayers.length) imageLayers.push({ id: imageLayerIdSeq++, name: 'image 1' });
+      return imageLayers[0];
     }
     if (key === 'censor') {
       if (!censorLayers.length) censorLayers.push({ id: censorLayerIdSeq++, name: 'censor 1' });
@@ -2282,7 +2378,10 @@
               const addBtn = document.createElement('button');
               addBtn.textContent = '+';
               addBtn.title = `add ${kind} clip`;
-              addBtn.addEventListener('click', () => { if (duration) addClip(kind, video.currentTime, layer.id); });
+              addBtn.addEventListener('click', () => {
+                if (kind === 'image') promptAddImageToLayer(layer.id);
+                else if (duration) addClip(kind, video.currentTime, layer.id);
+              });
               const rmBtn = document.createElement('button');
               rmBtn.textContent = '×';
               rmBtn.title = 'remove layer';
@@ -2291,8 +2390,24 @@
               header.append(name, val, addBtn, rmBtn);
             },
             lKey,
-            t => addClip(kind, t, layer.id),
-            (x, y, t) => openEmptyTrackMenu(x, y, eff, t, layer.id)
+            t => {
+              if (kind === 'image') promptAddImageToLayer(layer.id, t);
+              else addClip(kind, t, layer.id);
+            },
+            (x, y, t) => {
+              if (kind === 'image') {
+                ctxMenu.innerHTML = '';
+                const title = document.createElement('div'); title.className = 'ctx-title';
+                title.innerHTML = `<span>${layer.name || 'image'}</span>`;
+                ctxMenu.appendChild(title);
+                const btn = document.createElement('button'); btn.textContent = 'add image here'; btn.style.textAlign = 'left';
+                btn.addEventListener('click', () => { promptAddImageToLayer(layer.id, t); closeCtxMenu(); });
+                ctxMenu.appendChild(btn);
+                positionCtxMenu(x, y);
+              } else {
+                openEmptyTrackMenu(x, y, eff, t, layer.id);
+              }
+            }
           );
           laneTrackEls[lKey] = obj.track;
           laneValEls[lKey] = obj.val;
@@ -2304,6 +2419,9 @@
 
     const tObj = buildMultiGroup('text', textLayers, textExpanded, v => { textExpanded = v; }, 'T');
     textSummaryTrackEl = tObj.track; textSummaryPlayheadEl = tObj.ph; textSummaryValEl = tObj.val;
+
+    const iObj = buildMultiGroup('image', imageLayers, imageExpanded, v => { imageExpanded = v; }, 'I');
+    imageSummaryTrackEl = iObj.track; imageSummaryPlayheadEl = iObj.ph; imageSummaryValEl = iObj.val;
 
     const cObj = buildMultiGroup('censor', censorLayers, censorExpanded, v => { censorExpanded = v; }, 'C');
     censorSummaryTrackEl = cObj.track; censorSummaryPlayheadEl = cObj.ph; censorSummaryValEl = cObj.val;
@@ -2920,6 +3038,7 @@
       }
     };
     renderSummary(textSummaryTrackEl, textSummaryValEl, textLayers, textExpanded, c => c.key === 'text');
+    renderSummary(imageSummaryTrackEl, imageSummaryValEl, imageLayers, imageExpanded, c => c.key === 'image');
     renderSummary(censorSummaryTrackEl, censorSummaryValEl, censorLayers, censorExpanded, c => c.key === 'censor');
     renderSummary(filtersSummaryTrackEl, filtersSummaryValEl, filterLayers, filtersExpanded, c => !PRIMARY_KEYS.includes(c.key));
     if (!duration) return;
@@ -2932,6 +3051,10 @@
         if (!textExpanded) return;
         const layer = clip.layerId ? textLayers.find(l => l.id === clip.layerId) : textLayers[0];
         if (layer) track = laneTrackEls['T' + layer.id];
+      } else if (clip.key === 'image') {
+        if (!imageExpanded) return;
+        const layer = clip.layerId ? imageLayers.find(l => l.id === clip.layerId) : imageLayers[0];
+        if (layer) track = laneTrackEls['I' + layer.id];
       } else if (clip.key === 'censor') {
         if (!censorExpanded) return;
         const layer = clip.layerId ? censorLayers.find(l => l.id === clip.layerId) : censorLayers[0];
@@ -2952,7 +3075,9 @@
         ? `${clip.opts.style || 'black'} ${Math.round(clip.value)}%`
         : clip.key === 'text'
           ? (clip.opts.content || 'text')
-          : formatVal(eff, clip.value);
+          : clip.key === 'image'
+            ? (clip.opts.name || 'image')
+            : formatVal(eff, clip.value);
       el.textContent = clipLabel;
 
       if (clip.fadeIn > 0) {
@@ -3013,6 +3138,8 @@
             let prefix = '';
             if (clip.key === 'text' && textExpanded) {
               candidates = textLayers; prefix = 'T';
+            } else if (clip.key === 'image' && imageExpanded) {
+              candidates = imageLayers; prefix = 'I';
             } else if (clip.key === 'censor' && censorExpanded) {
               candidates = censorLayers; prefix = 'C';
             } else if (!PRIMARY_KEYS.includes(clip.key) && filtersExpanded) {
@@ -3482,7 +3609,7 @@
       const u = Math.max(0, Math.min(1, (video.currentTime - clip.start) / len));
       const existingIdx = clip.keyframes.findIndex(k => Math.abs(k.t - u) < 0.02);
       const entry = { t: Number(u.toFixed(3)), val: clip.value };
-      if (clip.key === 'censor' || clip.key === 'text') {
+      if (clip.key === 'censor' || clip.key === 'text' || clip.key === 'image') {
         entry.x = Number(clip.opts.x);
         entry.y = Number(clip.opts.y);
         entry.rotate = Number(clip.opts.rotate) || 0;
@@ -3627,7 +3754,7 @@
     }
 
     EFFECTS.forEach(eff => {
-      if (eff.key === 'censor' || eff.key === 'text') {
+      if (eff.key === 'censor' || eff.key === 'text' || eff.key === 'image') {
         const active = getActiveMulti(eff.key, t);
         state[eff.key] = { val: active.length ? active[active.length - 1].val : 0, opts: defaultOpts[eff.key], active };
         if (laneValEls[eff.key]) laneValEls[eff.key].textContent = active.length > 1 ? `${active.length}x` : formatVal(eff, state[eff.key].val);
@@ -3746,6 +3873,31 @@
     }
   }
 
+  function applyImageOverlay(clip, val, vw, vh, overrideX, overrideY, overrideRot) {
+    const img = imageEls.get(clip.id);
+    if (!img || !img.complete || !img.naturalWidth) return;
+    const opacity = Math.max(0, Math.min(1, val / 100));
+    if (opacity <= 0) return;
+    const opts = clip.opts || defaultOpts.image;
+    const px = typeof overrideX === 'number' ? overrideX : (Number(opts.x) || 0);
+    const py = typeof overrideY === 'number' ? overrideY : (Number(opts.y) || 0);
+    const rotDeg = typeof overrideRot === 'number' ? overrideRot : (Number(opts.rotate) || 0);
+    const rx = (px / 100) * vw;
+    const ry = (py / 100) * vh;
+    const rw = Math.max(1, ((Number(opts.w) || 20) / 100) * vw);
+    const rh = Math.max(1, ((Number(opts.h) || 20) / 100) * vh);
+    outCtx.save();
+    outCtx.globalAlpha = opacity;
+    if (rotDeg) {
+      outCtx.translate(rx + rw / 2, ry + rh / 2);
+      outCtx.rotate(rotDeg * Math.PI / 180);
+      outCtx.drawImage(img, -rw / 2, -rh / 2, rw, rh);
+    } else {
+      outCtx.drawImage(img, rx, ry, rw, rh);
+    }
+    outCtx.restore();
+  }
+
   function applyTextOverlay(clip, val, vw, vh, overrideX, overrideY, overrideRot) {
     const opacity = Math.max(0, Math.min(1, val / 100));
     if (opacity <= 0) return;
@@ -3811,8 +3963,9 @@
     }
 
     const censors = getActiveMulti('censor', timelineTime);
+    const images = getActiveMulti('image', timelineTime);
     const texts = getActiveMulti('text', timelineTime);
-    if (!censors.length && !texts.length) {
+    if (!censors.length && !images.length && !texts.length) {
       if (lastOverlaySig !== 'empty') {
         canvasOverlay.innerHTML = '';
         canvasOverlay.style.display = 'none';
@@ -3826,6 +3979,7 @@
     const geomSig = `${Math.round(cRect.left - sRect.left)},${Math.round(cRect.top - sRect.top)},${Math.round(cRect.width)},${Math.round(cRect.height)}`;
     const sig = geomSig
       + '|c:' + censors.map(({ clip }) => `${clip.id}:${clip.opts.x},${clip.opts.y},${clip.opts.w},${clip.opts.h},${clip.opts.style},${selectedId === clip.id ? 1 : 0}`).join(';')
+      + '|i:' + images.map(({ clip }) => `${clip.id}:${clip.opts.x},${clip.opts.y},${clip.opts.w},${clip.opts.h},${selectedId === clip.id ? 1 : 0}`).join(';')
       + '|t:' + texts.map(({ clip }) => `${clip.id}:${clip.opts.x},${clip.opts.y},${clip.opts.size},${clip.opts.content},${selectedId === clip.id ? 1 : 0}`).join(';');
     if (sig === lastOverlaySig) return;
     lastOverlaySig = sig;
@@ -3888,6 +4042,66 @@
       };
       box.addEventListener('mousedown', e => startBox(e, 'move'));
       handle.addEventListener('mousedown', e => startBox(e, 'resize'));
+      box.addEventListener('contextmenu', e => {
+        e.preventDefault(); e.stopPropagation();
+        selectedType = 'clip'; selectedId = clip.id;
+        renderClips(); updateSelectionButtons();
+        openClipInspector(e.clientX, e.clientY, clip);
+      });
+      canvasOverlay.appendChild(box);
+    });
+
+    images.forEach(({ clip }) => {
+      const box = document.createElement('div');
+      box.className = 'drag-box text-box' + (selectedType === 'clip' && selectedId === clip.id ? ' selected' : '');
+      box.style.left = clip.opts.x + '%';
+      box.style.top = clip.opts.y + '%';
+      box.style.width = clip.opts.w + '%';
+      box.style.height = clip.opts.h + '%';
+      const lbl = document.createElement('div');
+      lbl.className = 'drag-box-label';
+      lbl.textContent = clip.opts.name || `image #${clip.id}`;
+      const handle = document.createElement('div');
+      handle.className = 'drag-handle';
+      box.append(lbl, handle);
+
+      const startImgBox = (e, mode) => {
+        if (e.button !== 0) return;
+        e.stopPropagation(); e.preventDefault();
+        closeCtxMenu();
+        isDraggingOverlay = true;
+        selectedType = 'clip'; selectedId = clip.id;
+        renderClips(); updateSelectionButtons();
+        const ov = canvasOverlay.getBoundingClientRect();
+        const sx = e.clientX, sy = e.clientY;
+        const init = { x: Number(clip.opts.x), y: Number(clip.opts.y), w: Number(clip.opts.w), h: Number(clip.opts.h) };
+        const onMove = ev => {
+          const dx = ((ev.clientX - sx) / ov.width) * 100;
+          const dy = ((ev.clientY - sy) / ov.height) * 100;
+          if (mode === 'move') {
+            clip.opts.x = Math.round(Math.max(0, Math.min(100 - init.w, init.x + dx)));
+            clip.opts.y = Math.round(Math.max(0, Math.min(100 - init.h, init.y + dy)));
+          } else {
+            clip.opts.w = Math.round(Math.max(2, Math.min(100 - init.x, init.w + dx)));
+            clip.opts.h = Math.round(Math.max(2, Math.min(100 - init.y, init.h + dy)));
+          }
+          box.style.left = clip.opts.x + '%';
+          box.style.top = clip.opts.y + '%';
+          box.style.width = clip.opts.w + '%';
+          box.style.height = clip.opts.h + '%';
+          renderFrame(true);
+        };
+        const onUp = () => {
+          isDraggingOverlay = false;
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          renderCanvasOverlay();
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      };
+      box.addEventListener('mousedown', e => startImgBox(e, 'move'));
+      handle.addEventListener('mousedown', e => startImgBox(e, 'resize'));
       box.addEventListener('contextmenu', e => {
         e.preventDefault(); e.stopPropagation();
         selectedType = 'clip'; selectedId = clip.id;
@@ -4114,6 +4328,9 @@
       outCtx.fillRect(0, 0, vw, vh);
     }
 
+    if (state.image && state.image.active) {
+      state.image.active.forEach(({ clip, val, x, y, rotate }) => applyImageOverlay(clip, val, vw, vh, x, y, rotate));
+    }
     if (state.censor && state.censor.active) {
       state.censor.active.forEach(({ clip, val, x, y, rotate }) => applyCensorBar(clip, val, vw, vh, x, y, rotate));
     }
@@ -4163,6 +4380,7 @@
       if (audioSummaryPlayheadEl) audioSummaryPlayheadEl.style.left = pctStr;
       if (videoPlayheadEl) videoPlayheadEl.style.left = pctStr;
       if (textSummaryPlayheadEl) textSummaryPlayheadEl.style.left = pctStr;
+      if (imageSummaryPlayheadEl) imageSummaryPlayheadEl.style.left = pctStr;
       if (censorSummaryPlayheadEl) censorSummaryPlayheadEl.style.left = pctStr;
       if (filtersSummaryPlayheadEl) filtersSummaryPlayheadEl.style.left = pctStr;
       Object.values(lanePlayheads).forEach(ph => { ph.style.left = pctStr; });
@@ -4504,6 +4722,9 @@
     if (f.type && f.type.startsWith('audio/')) {
       if (!audioTracks.length) audioTracks.push({ id: audioTrackIdSeq++, name: 'audio 1', muted: false });
       addAudioFileToTrack(f, audioTracks[0].id);
+    } else if (f.type && f.type.startsWith('image/')) {
+      if (!imageLayers.length) imageLayers.push({ id: imageLayerIdSeq++, name: 'image 1' });
+      addImageFileToLayer(f, imageLayers[0].id);
     } else {
       loadFile(f);
     }
@@ -4811,6 +5032,8 @@
       layerIdSeq: 5,
       textLayers: [{ id: 1, name: 'text 1' }],
       textLayerIdSeq: 2,
+      imageLayers: [{ id: 1, name: 'image 1' }],
+      imageLayerIdSeq: 2,
       censorLayers: [{ id: 1, name: 'censor 1' }],
       censorLayerIdSeq: 2,
       clips: [],
@@ -4873,6 +5096,8 @@
     proj.layerIdSeq = layerIdSeq;
     proj.textLayers = JSON.parse(JSON.stringify(textLayers));
     proj.textLayerIdSeq = textLayerIdSeq;
+    proj.imageLayers = JSON.parse(JSON.stringify(imageLayers));
+    proj.imageLayerIdSeq = imageLayerIdSeq;
     proj.censorLayers = JSON.parse(JSON.stringify(censorLayers));
     proj.censorLayerIdSeq = censorLayerIdSeq;
     proj.clips = JSON.parse(JSON.stringify(clips));
@@ -4910,6 +5135,10 @@
     if (Array.isArray(proj.textLayers) && proj.textLayers.length) {
       textLayers = JSON.parse(JSON.stringify(proj.textLayers));
       textLayerIdSeq = Math.max(1, Number(proj.textLayerIdSeq) || (textLayers.reduce((m, l) => Math.max(m, Number(l.id) || 0), 0) + 1));
+    }
+    if (Array.isArray(proj.imageLayers) && proj.imageLayers.length) {
+      imageLayers = JSON.parse(JSON.stringify(proj.imageLayers));
+      imageLayerIdSeq = Math.max(1, Number(proj.imageLayerIdSeq) || (imageLayers.reduce((m, l) => Math.max(m, Number(l.id) || 0), 0) + 1));
     }
     if (Array.isArray(proj.censorLayers) && proj.censorLayers.length) {
       censorLayers = JSON.parse(JSON.stringify(proj.censorLayers));
