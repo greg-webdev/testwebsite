@@ -1185,6 +1185,25 @@
   </div>
 </div>
 
+<div class="share-overlay hidden" id="relinkOverlay">
+  <div class="share-box">
+    <div class="share-head">
+      <span id="relinkTitle">relink assets (1 / 1)</span>
+      <button id="relinkSkipAllBtn">skip all</button>
+    </div>
+    <div class="share-note" id="relinkDesc">please upload the missing file to continue working on this project.</div>
+    <div class="share-field">
+      <label id="relinkKind">video</label>
+      <input type="text" id="relinkName" readonly />
+    </div>
+    <input type="file" id="relinkFileInput" style="display:none" />
+    <div class="share-foot">
+      <button id="relinkSkipBtn">skip</button>
+      <button id="relinkPickBtn" class="active">select file</button>
+    </div>
+  </div>
+</div>
+
 <video id="srcVideo" playsinline preload="metadata" crossorigin="anonymous" style="display:none"></video>
 
 <script>
@@ -1402,6 +1421,15 @@
   const genShareBtn = document.getElementById('genShareBtn');
   const shortenShareBtn = document.getElementById('shortenShareBtn');
   const copyShareBtn = document.getElementById('copyShareBtn');
+  const relinkOverlay = document.getElementById('relinkOverlay');
+  const relinkTitle = document.getElementById('relinkTitle');
+  const relinkDesc = document.getElementById('relinkDesc');
+  const relinkKind = document.getElementById('relinkKind');
+  const relinkName = document.getElementById('relinkName');
+  const relinkFileInput = document.getElementById('relinkFileInput');
+  const relinkSkipBtn = document.getElementById('relinkSkipBtn');
+  const relinkSkipAllBtn = document.getElementById('relinkSkipAllBtn');
+  const relinkPickBtn = document.getElementById('relinkPickBtn');
 
   // --- Undo / Redo ---
   function captureSnapshot() {
@@ -5120,6 +5148,120 @@
     if (showIndicator) flashSaveStatus('saved');
   }
 
+  // --- Relink Missing Assets Queue (asks for each missing video/image/audio one by one) ---
+  let relinkQueue = [];
+  let relinkIdx = 0;
+
+  function collectMissingAssets(proj) {
+    const missing = [];
+    const seen = new Set();
+    const pushItem = (kind, name, clipIds) => {
+      const k = `${kind}::${name}`;
+      if (seen.has(k)) {
+        const ex = missing.find(m => m.key === k);
+        if (ex) clipIds.forEach(id => ex.clipIds.push(id));
+        return;
+      }
+      seen.add(k);
+      missing.push({ key: k, kind, name, clipIds: [...clipIds] });
+    };
+
+    if (proj.videoMeta && proj.videoMeta.name && !proj.videoMeta.url) {
+      const alreadyLoaded = currentSourceFile && currentSourceFile.name === proj.videoMeta.name && video.src;
+      if (!alreadyLoaded) pushItem('video', proj.videoMeta.name, []);
+    }
+
+    (proj.clips || []).forEach(c => {
+      if (c.key === 'image' && c.opts && c.opts.name && !imageEls.has(c.id)) {
+        pushItem('image', c.opts.name, [c.id]);
+      }
+    });
+
+    (proj.audioClips || []).forEach(ac => {
+      if (ac.name && !audioEls.has(ac.id) && !/\(audio\)$/.test(ac.name)) {
+        pushItem('audio', ac.name, [ac.id]);
+      }
+    });
+
+    return missing;
+  }
+
+  function showCurrentRelinkItem() {
+    if (relinkIdx >= relinkQueue.length) {
+      relinkOverlay.classList.add('hidden');
+      renderClips();
+      renderFrame(true);
+      return;
+    }
+    const item = relinkQueue[relinkIdx];
+    relinkTitle.textContent = `relink assets (${relinkIdx + 1} / ${relinkQueue.length})`;
+    relinkKind.textContent = item.kind;
+    relinkName.value = item.name;
+    relinkDesc.textContent = `upload "${item.name}" (${item.kind}) to restore it in this project.`;
+    relinkFileInput.accept = item.kind === 'video' ? 'video/*' : item.kind === 'image' ? 'image/*' : 'audio/*';
+    relinkOverlay.classList.remove('hidden');
+  }
+
+  function startRelinkQueue(proj) {
+    if (!proj) return;
+    if (!homeOverlay.classList.contains('hidden')) return;
+    const missing = collectMissingAssets(proj);
+    if (!missing.length) {
+      relinkOverlay.classList.add('hidden');
+      return;
+    }
+    relinkQueue = missing;
+    relinkIdx = 0;
+    showCurrentRelinkItem();
+  }
+
+  function applyRelinkFile(file) {
+    if (!file || relinkIdx >= relinkQueue.length) return;
+    const item = relinkQueue[relinkIdx];
+    if (item.kind === 'video') {
+      loadFile(file);
+    } else if (item.kind === 'image') {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        item.clipIds.forEach(cid => imageEls.set(cid, img));
+        renderFrame(true);
+      };
+      img.src = url;
+    } else if (item.kind === 'audio') {
+      const url = URL.createObjectURL(file);
+      item.clipIds.forEach(cid => {
+        const a = new Audio(url);
+        a.preload = 'metadata';
+        audioEls.set(cid, a);
+      });
+    }
+    relinkIdx++;
+    showCurrentRelinkItem();
+  }
+
+  relinkPickBtn.addEventListener('click', () => relinkFileInput.click());
+  relinkFileInput.addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (f) applyRelinkFile(f);
+  });
+  relinkSkipBtn.addEventListener('click', () => {
+    relinkIdx++;
+    showCurrentRelinkItem();
+  });
+  relinkSkipAllBtn.addEventListener('click', () => {
+    relinkQueue = [];
+    relinkIdx = 0;
+    relinkOverlay.classList.add('hidden');
+  });
+  relinkOverlay.addEventListener('dragover', e => e.preventDefault());
+  relinkOverlay.addEventListener('drop', e => {
+    e.preventDefault();
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) applyRelinkFile(f);
+  });
+
   function applyProjectToEditor(proj) {
     if (!proj) return;
     currentProjectId = proj.id;
@@ -5313,6 +5455,7 @@
         oBtn.addEventListener('click', () => {
           if (proj.id !== currentProjectId) { saveCurrentProject(false); applyProjectToEditor(proj); }
           homeOverlay.classList.add('hidden');
+          startRelinkQueue(proj);
         });
         const rBtn = document.createElement('button');
         rBtn.textContent = 'rename';
@@ -5390,7 +5533,11 @@
   }
 
   homeBtn.addEventListener('click', saveAndGoHome);
-  closeHomeBtn.addEventListener('click', () => { if (projects.length) homeOverlay.classList.add('hidden'); });
+  closeHomeBtn.addEventListener('click', () => {
+    if (!projects.length) return;
+    homeOverlay.classList.add('hidden');
+    startRelinkQueue(getActiveProject());
+  });
   newProjectBtn.addEventListener('click', createNewProjectAndOpen);
   emptyNewProjectBtn.addEventListener('click', createNewProjectAndOpen);
   deleteAllProjectsBtn.addEventListener('click', () => {
