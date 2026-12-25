@@ -68,6 +68,7 @@
   }
 
   .topbar {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -76,6 +77,19 @@
     border-bottom: 1px solid var(--border);
     gap: 10px;
     flex-shrink: 0;
+  }
+
+  .topbar-center {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 36%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-bright);
+    font-size: 11px;
+    pointer-events: none;
   }
 
   .group {
@@ -836,11 +850,11 @@
     <div class="group">
       <button id="homeBtn">home</button>
       <button id="openBtn">open</button>
-      <span class="status" id="projectNameLabel">untitled</span>
       <span class="status" id="fileInfo">no file</span>
       <input type="file" id="fileInput" accept="video/*">
       <input type="file" id="importProjectInput" accept="application/json,.json">
     </div>
+    <span class="topbar-center" id="projectNameLabel">no project</span>
     <div class="group">
       <span class="status" id="saveStatus"></span>
       <button id="shareBtn">share</button>
@@ -953,7 +967,17 @@
     { key: 'bitrate',    label: 'bitrate',    min: 30,   max: 4000, step: 10,   def: 1200, unit: 'kbps', sub: [] },
     { key: 'saturation', label: 'saturation', min: 0,    max: 300,  step: 1,    def: 100,  unit: '%',    sub: [] },
     { key: 'contrast',   label: 'contrast',   min: 0,    max: 300,  step: 1,    def: 100,  unit: '%',    sub: [] },
+    { key: 'brightness', label: 'brightness', min: 0,    max: 300,  step: 1,    def: 100,  unit: '%',    sub: [] },
+    { key: 'hue',        label: 'hue',        min: 0,    max: 360,  step: 1,    def: 0,    unit: '°',    sub: [] },
+    { key: 'invert',     label: 'invert',     min: 0,    max: 100,  step: 1,    def: 0,    unit: '%',    sub: [] },
+    { key: 'sepia',      label: 'sepia',      min: 0,    max: 100,  step: 1,    def: 0,    unit: '%',    sub: [] },
     { key: 'blur',       label: 'blur',       min: 0,    max: 24,   step: 0.5,  def: 0,    unit: 'px',   sub: [] },
+    { key: 'vignette',   label: 'vignette',   min: 0,    max: 100,  step: 1,    def: 0,    unit: '%',    sub: [
+      { key: 'size', label: 'radius', type: 'range', min: 20, max: 90, step: 1, def: 55 }
+    ]},
+    { key: 'shake',      label: 'shake',      min: 0,    max: 40,   step: 1,    def: 0,    unit: 'px',   sub: [
+      { key: 'speed', label: 'speed', type: 'range', min: 1, max: 30, step: 1, def: 12 }
+    ]},
     { key: 'noise',      label: 'noise',      min: 0,    max: 100,  step: 1,    def: 0,    unit: '%',    sub: [
       { key: 'mode', label: 'mode', type: 'select', options: ['mono', 'color'], def: 'mono' },
       { key: 'size', label: 'grain', type: 'range', min: 1, max: 6, step: 1, def: 1 }
@@ -1342,7 +1366,13 @@
       : key === 'bitrate' ? 180
       : key === 'saturation' ? 0
       : key === 'contrast' ? 180
+      : key === 'brightness' ? 140
+      : key === 'hue' ? 120
+      : key === 'invert' ? 100
+      : key === 'sepia' ? 100
       : key === 'blur' ? 3
+      : key === 'vignette' ? 65
+      : key === 'shake' ? 10
       : key === 'noise' ? 35
       : key === 'rgbSplit' ? 8
       : key === 'scanlines' ? 45
@@ -2108,17 +2138,37 @@
 
     const sat = Math.max(0, state.saturation.val);
     const con = Math.max(0, state.contrast.val);
+    const bri = Math.max(0, state.brightness.val);
+    const hue = state.hue.val;
+    const inv = Math.max(0, Math.min(100, state.invert.val));
+    const sep = Math.max(0, Math.min(100, state.sepia.val));
     const blr = Math.max(0, Math.min(250, state.blur.val));
-    const filterStr = (sat !== 100 || con !== 100 || blr > 0)
-      ? `saturate(${sat}%) contrast(${con}%) blur(${blr}px)`
-      : 'none';
+    const filterParts = [];
+    if (sat !== 100) filterParts.push(`saturate(${sat}%)`);
+    if (con !== 100) filterParts.push(`contrast(${con}%)`);
+    if (bri !== 100) filterParts.push(`brightness(${bri}%)`);
+    if (hue !== 0) filterParts.push(`hue-rotate(${hue}deg)`);
+    if (inv > 0) filterParts.push(`invert(${inv}%)`);
+    if (sep > 0) filterParts.push(`sepia(${sep}%)`);
+    if (blr > 0) filterParts.push(`blur(${blr}px)`);
+    const filterStr = filterParts.length ? filterParts.join(' ') : 'none';
     workCtx.filter = filterStr;
     workCtx.drawImage(video, 0, 0, sw, sh);
     if (filterStr !== 'none') workCtx.filter = 'none';
 
     outCtx.imageSmoothingEnabled = state.quality.opts.pixelated !== 'pixelated';
     outCtx.clearRect(0, 0, vw, vh);
-    outCtx.drawImage(workCanvas, 0, 0, vw, vh);
+    const shakeAmt = Math.max(0, state.shake.val);
+    if (shakeAmt > 0) {
+      const spd = Math.max(1, state.shake.opts.speed || 12);
+      const t = curTime * spd;
+      const ox = (Math.sin(t * 7.3) + Math.cos(t * 13.1)) * 0.5 * shakeAmt;
+      const oy = (Math.cos(t * 9.7) + Math.sin(t * 11.3)) * 0.5 * shakeAmt;
+      const pad = Math.min(shakeAmt, Math.min(vw, vh) * 0.15);
+      outCtx.drawImage(workCanvas, ox - pad, oy - pad, vw + pad * 2, vh + pad * 2);
+    } else {
+      outCtx.drawImage(workCanvas, 0, 0, vw, vh);
+    }
 
     const posterizeLvl = Math.round(state.posterize.val);
     const noiseAmt = state.noise.val;
@@ -2190,6 +2240,17 @@
       for (let y = 0; y < vh; y += gap) {
         outCtx.fillRect(0, y, vw, thick);
       }
+    }
+
+    if (state.vignette.val > 0) {
+      const strength = Math.max(0, Math.min(1, state.vignette.val / 100));
+      const innerR = Math.min(vw, vh) * (Math.max(10, Math.min(95, state.vignette.opts.size || 55)) / 100) * 0.5;
+      const outerR = Math.hypot(vw, vh) * 0.52;
+      const grad = outCtx.createRadialGradient(vw / 2, vh / 2, innerR, vw / 2, vh / 2, outerR);
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(1, `rgba(0,0,0,${strength})`);
+      outCtx.fillStyle = grad;
+      outCtx.fillRect(0, 0, vw, vh);
     }
 
     if (state.censor && state.censor.active && state.censor.active.length) {
@@ -2483,11 +2544,32 @@
     e.stopPropagation();
   }, { capture: true });
 
+  let clearConfirmTimer = null;
+  let clearArmed = false;
+
   clearClipsBtn.addEventListener('click', () => {
+    if (!clips.length) return;
+    if (!clearArmed) {
+      clearArmed = true;
+      clearClipsBtn.textContent = 'confirm clear?';
+      clearClipsBtn.style.color = '#ff7373';
+      if (clearConfirmTimer) clearTimeout(clearConfirmTimer);
+      clearConfirmTimer = setTimeout(() => {
+        clearArmed = false;
+        clearClipsBtn.textContent = 'clear timeline';
+        clearClipsBtn.style.color = '';
+      }, 3000);
+      return;
+    }
+    if (clearConfirmTimer) clearTimeout(clearConfirmTimer);
+    clearArmed = false;
+    clearClipsBtn.textContent = 'clear timeline';
+    clearClipsBtn.style.color = '';
     clips = [];
     selectedClipId = null;
     renderClips();
     renderFrame(true);
+    saveCurrentProject(true);
   });
 
   exportBtn.addEventListener('click', () => {
