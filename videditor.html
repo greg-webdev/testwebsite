@@ -1216,7 +1216,8 @@
       { key: 'bg',      label: 'box',   type: 'select', options: ['none', 'dark', 'light'], def: 'none' },
       { key: 'x',       label: 'x (%)', type: 'range',  min: 0, max: 100, step: 1, def: 50 },
       { key: 'y',       label: 'y (%)', type: 'range',  min: 0, max: 100, step: 1, def: 82 },
-      { key: 'rotate',  label: 'rot °', type: 'range',  min: -180, max: 180, step: 1, def: 0 }
+      { key: 'rotate',  label: 'rot °', type: 'range',  min: -180, max: 180, step: 1, def: 0 },
+      { key: 'fx',      label: 'fx',    type: 'select', options: ['off', 'on'], def: 'off' }
     ]},
     { key: 'image',      label: 'image',      min: 0,    max: 100,  step: 1,    def: 0,    unit: '%',    sub: [
       { key: 'x',        label: 'x (%)',    type: 'range',  min: 0, max: 100, step: 1, def: 30 },
@@ -4287,13 +4288,23 @@
       outCtx.fillRect(0, 0, vw, vh);
     }
 
-    // Draw image overlays BEFORE pixel/post effects so ALL effects apply to images too
+    // Draw image overlays & text overlays with fx='on' BEFORE pixel/post effects so ALL filters apply to them
     if (state.image && state.image.active && state.image.active.length) {
       outCtx.save();
       if (filterStr !== 'none') outCtx.filter = filterStr;
       state.image.active.forEach(({ clip, val, x, y, rotate }) => applyImageOverlay(clip, val, vw, vh, x, y, rotate));
       outCtx.filter = 'none';
       outCtx.restore();
+    }
+    if (state.text && state.text.active && state.text.active.length) {
+      const fxTexts = state.text.active.filter(({ clip }) => clip.opts && clip.opts.fx === 'on');
+      if (fxTexts.length) {
+        outCtx.save();
+        if (filterStr !== 'none') outCtx.filter = filterStr;
+        fxTexts.forEach(({ clip, val, x, y, rotate }) => applyTextOverlay(clip, val, vw, vh, x, y, rotate));
+        outCtx.filter = 'none';
+        outCtx.restore();
+      }
     }
 
     const posterizeLvl = Math.round(state.posterize.val);
@@ -4370,7 +4381,9 @@
       state.censor.active.forEach(({ clip, val, x, y, rotate }) => applyCensorBar(clip, val, vw, vh, x, y, rotate));
     }
     if (state.text && state.text.active) {
-      state.text.active.forEach(({ clip, val, x, y, rotate }) => applyTextOverlay(clip, val, vw, vh, x, y, rotate));
+      state.text.active
+        .filter(({ clip }) => !clip.opts || clip.opts.fx !== 'on')
+        .forEach(({ clip, val, x, y, rotate }) => applyTextOverlay(clip, val, vw, vh, x, y, rotate));
     }
 
     // Apply video quality/resolution pass to the entire composited frame (text, censor, scanlines, vignette, etc.)
@@ -4549,10 +4562,12 @@
   }
 
   function finalizeLoadedMetadata(realDuration) {
-    duration = (isFinite(realDuration) && realDuration > 0) ? realDuration : 0;
+    const vidDur = (isFinite(realDuration) && realDuration > 0) ? realDuration : 0;
+    const contentEnd = getContentEnd();
+    duration = Math.max(vidDur, contentEnd);
     sourceResH = video.videoHeight || 720;
-    sourceKbps = (sourceFileSize > 0 && duration > 0)
-      ? Math.max(30, Math.min(20000, Math.round((sourceFileSize * 8) / (duration * 1000))))
+    sourceKbps = (sourceFileSize > 0 && vidDur > 0)
+      ? Math.max(30, Math.min(20000, Math.round((sourceFileSize * 8) / (vidDur * 1000))))
       : 1200;
     const brEff = EFFECT_MAP.bitrate;
     brEff.max = Math.max(4000, sourceKbps);
@@ -4565,27 +4580,27 @@
     videoExpanded = true;
     const targetTrackId = pendingVideoTrackId || videoTracks[0].id;
     pendingVideoTrackId = null;
-    if (!videoSegments.length && duration > 0) {
+    if (!videoSegments.length && vidDur > 0) {
       videoSegments = [{
         id: segIdSeq++,
         trackId: targetTrackId,
         name: currentVideoMeta ? currentVideoMeta.name : 'video',
         srcStart: 0,
         start: 0,
-        end: Number(duration.toFixed(2)),
+        end: Number(vidDur.toFixed(2)),
         speed: 1,
         volume: 1
       }];
-    } else if (duration > 0) {
+    } else if (vidDur > 0) {
       const validIds = new Set(videoTracks.map(t => t.id));
       videoSegments.forEach(s => {
         if (!validIds.has(s.trackId)) s.trackId = targetTrackId;
-        if (!isFinite(s.end) || s.end > duration) s.end = Number(duration.toFixed(2));
+        if (!isFinite(s.end)) s.end = Number(vidDur.toFixed(2));
       });
     }
 
     if (currentVideoMeta) {
-      currentVideoMeta.duration = duration;
+      currentVideoMeta.duration = vidDur || duration;
       currentVideoMeta.width = video.videoWidth || 640;
       currentVideoMeta.height = sourceResH;
       currentVideoMeta.kbps = sourceKbps;
@@ -4767,21 +4782,24 @@
 
   playBtn.addEventListener('click', () => {
     if (!duration) return;
-    if (video.paused) {
-      if (!getActiveSegment(timelineTime) && videoSegments.length) {
-        const ns = findNextSegmentStart(timelineTime);
-        timelineTime = ns !== null ? ns : videoSegments[0].start;
+    if (!isPlaying) {
+      const contentEnd = getContentEnd();
+      if (timelineTime >= contentEnd - 0.05) {
+        timelineTime = videoSegments.length ? videoSegments[0].start : 0;
       }
       const curSeg = getActiveSegment(timelineTime);
-      if (curSeg) video.currentTime = getMappedSourceTime(curSeg, timelineTime);
       lastTickNow = performance.now();
-      video.play();
       isPlaying = true;
       playBtn.textContent = 'pause';
+      if (curSeg && video.src) {
+        video.currentTime = getMappedSourceTime(curSeg, timelineTime);
+        video.play().catch(() => {});
+      }
     } else {
       video.pause();
       isPlaying = false;
       playBtn.textContent = 'play';
+      syncAudioClips();
     }
   });
 
@@ -5140,6 +5158,7 @@
     proj.defaults = JSON.parse(JSON.stringify(defaults));
     proj.defaultOpts = JSON.parse(JSON.stringify(defaultOpts));
     proj.timelineZoom = timelineZoom;
+    proj.timelineDuration = duration;
     proj.scrollLeft = timelineScroll.scrollLeft || 0;
     proj.videoMeta = currentVideoMeta ? { ...currentVideoMeta } : null;
     proj.updatedAt = Date.now();
@@ -5317,6 +5336,12 @@
     });
 
     currentVideoMeta = proj.videoMeta ? { ...proj.videoMeta } : null;
+    const savedDur = Math.max(
+      Number(proj.timelineDuration) || 0,
+      Number(proj.videoMeta && proj.videoMeta.duration) || 0,
+      getContentEnd()
+    );
+    if (savedDur > 0) duration = savedDur;
     timelineZoom = Math.max(MIN_ZOOM, Math.min(getMaxZoom(), Number(proj.timelineZoom) || 1));
     targetZoom = timelineZoom;
     updateTimelineZoom();
