@@ -405,7 +405,7 @@
   }
 
   .ruler-label {
-    width: 162px;
+    width: 210px;
     flex-shrink: 0;
     border-right: 1px solid var(--border);
     display: flex;
@@ -481,7 +481,7 @@
   }
 
   .lane-header {
-    width: 162px;
+    width: 210px;
     flex-shrink: 0;
     background: var(--panel);
     border-right: 1px solid var(--border);
@@ -494,6 +494,12 @@
     left: 0;
     z-index: 20;
     will-change: transform;
+  }
+
+  .lane-header button {
+    padding: 1px 3px;
+    font-size: 10px;
+    flex-shrink: 0;
   }
 
   .lane-name {
@@ -1292,6 +1298,7 @@
   let lastOverlaySig = '';
   let lastBgStamp = 0;
   let currentObjectUrl = null;
+  let currentSourceFile = null;
   let pendingSeekTime = null;
   let lightConfirm = false;
   let lightBusy = false;
@@ -1582,7 +1589,7 @@
   }
 
   // --- Timeline Zoom, Smooth Scroll & Edge Auto-scroll ---
-  const HEADER_W = 162;
+  const HEADER_W = 210;
   const MIN_ZOOM = 0.05;
   const MAX_ZOOM = 20;
   let timelineZoom = 1;
@@ -2117,17 +2124,13 @@
           addBtn.textContent = '+';
           addBtn.title = 'add video file to track';
           addBtn.addEventListener('click', () => promptAddVideoToTrack(vt.id));
-          const cutBtn = document.createElement('button');
-          cutBtn.textContent = 'cut';
-          cutBtn.title = 'split at playhead (s)';
-          cutBtn.addEventListener('click', splitAtPlayhead);
           const rmBtn = document.createElement('button');
           rmBtn.textContent = '×';
           rmBtn.title = 'remove video track';
           rmBtn.disabled = videoTracks.length <= 1;
           rmBtn.addEventListener('click', () => removeVideoTrack(vt.id));
           val.textContent = `${videoSegments.filter(s => (s.trackId || 1) === vt.id).length}`;
-          header.append(name, val, addBtn, visBtn, cutBtn, rmBtn);
+          header.append(name, val, addBtn, visBtn, rmBtn);
         }, vKey, null, (x, y) => {
           ctxMenu.innerHTML = '';
           const title = document.createElement('div'); title.className = 'ctx-title';
@@ -2403,20 +2406,26 @@
 
   function splitAtPlayhead() {
     if (!duration || !videoSegments.length) return;
-    const t = video.currentTime;
+    const t = timelineTime;
     const idx = videoSegments.findIndex(s => t > s.start + 0.1 && t < s.end - 0.1);
     if (idx === -1) return;
     pushHistory();
     const s = videoSegments[idx];
+    const cutT = Number(t.toFixed(2));
+    const baseSrc = typeof s.srcStart === 'number' ? s.srcStart : s.start;
     const right = {
       id: segIdSeq++,
       trackId: s.trackId || 1,
-      start: Number(t.toFixed(2)),
+      name: s.name || '',
+      srcStart: Number((baseSrc + (cutT - s.start)).toFixed(2)),
+      start: cutT,
       end: s.end,
       speed: s.speed,
-      volume: s.volume
+      volume: s.volume,
+      rotate: s.rotate || 0
     };
-    s.end = Number(t.toFixed(2));
+    s.srcStart = baseSrc;
+    s.end = cutT;
     videoSegments.splice(idx + 1, 0, right);
     selectedType = 'segment';
     selectedId = right.id;
@@ -2429,8 +2438,23 @@
     if (selectedId === null) return;
     if (selectedType === 'segment') {
       if (videoSegments.length <= 1) return;
+      const target = videoSegments.find(s => s.id === selectedId);
+      if (!target) return;
       pushHistory();
+      const tid = target.trackId || 1;
+      const delEnd = target.end;
+      const gap = Math.max(0, target.end - target.start);
       videoSegments = videoSegments.filter(s => s.id !== selectedId);
+      // Ripple-shift later segments on the same track left to close the gap
+      videoSegments.forEach(s => {
+        if ((s.trackId || 1) === tid && s.start >= delEnd - 0.02) {
+          if (typeof s.srcStart !== 'number') s.srcStart = s.start;
+          const len = s.end - s.start;
+          s.start = Number(Math.max(0, s.start - gap).toFixed(2));
+          s.end = Number((s.start + len).toFixed(2));
+        }
+      });
+      videoSegments.sort((a, b) => a.start - b.start);
     } else if (selectedType === 'clip') {
       pushHistory();
       clips = clips.filter(c => c.id !== selectedId);
@@ -2668,68 +2692,61 @@
           if (e.button !== 0) return;
           e.stopPropagation(); closeCtxMenu();
           selectedType = 'segment'; selectedId = seg.id;
-          renderClips(); updateSelectionButtons();
-          if (mode === 'move') {
-            if (!videoExpanded || videoTracks.length <= 1) return;
-            pushHistory();
-            let activeTrEl = trackEl;
-            const onMoveV = ev => {
+          document.querySelectorAll('.clip.selected').forEach(c => c.classList.remove('selected'));
+          el.classList.add('selected');
+          updateSelectionButtons();
+          pushHistory();
+
+          const rect = trackEl.getBoundingClientRect();
+          const initOffsetX = e.clientX - rect.left;
+          const initStart = seg.start, initEnd = seg.end, len = initEnd - initStart;
+          let lastClientX = e.clientX;
+          let activeTrackEl = trackEl;
+
+          const apply = (clientX, clientY = null) => {
+            if (mode === 'move' && videoExpanded && clientY !== null) {
               for (const vt of videoTracks) {
                 const cand = laneTrackEls['V' + vt.id];
                 if (!cand) continue;
                 const cr = cand.getBoundingClientRect();
-                if (ev.clientY >= cr.top && ev.clientY <= cr.bottom && (seg.trackId || 1) !== vt.id) {
-                  const prevTid = seg.trackId;
+                if (clientY >= cr.top && clientY <= cr.bottom && (seg.trackId || 1) !== vt.id) {
                   seg.trackId = vt.id;
-                  const fixed = resolveNoCollision(seg, 'segment', seg.start, seg.end, 'move');
-                  if (Math.abs(fixed.start - seg.start) < 0.001 || Math.abs(fixed.end - fixed.start - (seg.end - seg.start)) < 0.001) {
-                    seg.start = Number(fixed.start.toFixed(2));
-                    seg.end = Number(fixed.end.toFixed(2));
-                    activeTrEl = cand;
-                    cand.appendChild(el);
-                    el.style.left = (seg.start / duration) * 100 + '%';
-                    el.style.width = ((seg.end - seg.start) / duration) * 100 + '%';
-                  } else {
-                    seg.trackId = prevTid;
-                  }
+                  activeTrackEl = cand;
+                  cand.appendChild(el);
                   break;
                 }
               }
-            };
-            const onUpV = () => {
-              window.removeEventListener('mousemove', onMoveV);
-              window.removeEventListener('mouseup', onUpV);
-              renderClips();
-              renderFrame(true);
-            };
-            window.addEventListener('mousemove', onMoveV);
-            window.addEventListener('mouseup', onUpV);
-            return;
-          }
-          pushHistory();
-          const rect = trackEl.getBoundingClientRect();
-          const initOffsetX = e.clientX - rect.left;
-          const initStart = seg.start, initEnd = seg.end;
-          let lastClientX = e.clientX;
-          const apply = clientX => {
-            const curRect = trackEl.getBoundingClientRect();
+            }
+            const curRect = activeTrackEl.getBoundingClientRect();
             const dt = ((clientX - curRect.left) - initOffsetX) / Math.max(1, curRect.width) * duration;
-            const rawStart = mode === 'left' ? snapTime(initStart + dt, seg.id, 'segment') : initStart;
-            const rawEnd = mode === 'right' ? snapTime(initEnd + dt, seg.id, 'segment') : initEnd;
+            let rawStart = initStart, rawEnd = initEnd;
+            if (mode === 'move') {
+              rawStart = snapTime(Math.max(0, Math.min(duration - len, initStart + dt)), seg.id, 'segment');
+              rawEnd = rawStart + len;
+            } else if (mode === 'left') {
+              rawStart = snapTime(initStart + dt, seg.id, 'segment');
+            } else {
+              rawEnd = snapTime(initEnd + dt, seg.id, 'segment');
+            }
             const fixed = resolveNoCollision(seg, 'segment', rawStart, rawEnd, mode);
             seg.start = Number(fixed.start.toFixed(2));
             seg.end = Number(fixed.end.toFixed(2));
             el.style.left = (seg.start / duration) * 100 + '%';
             el.style.width = ((seg.end - seg.start) / duration) * 100 + '%';
-            el.childNodes[0].textContent = `${(seg.end - seg.start).toFixed(1)}s${seg.speed !== 1 ? ` ${seg.speed}x` : ''}`;
+            const nPrefix = seg.name ? seg.name + ' · ' : '';
+            const sTxt = seg.speed !== 1 ? ` ${seg.speed}x` : '';
+            const vTxt = seg.volume === 0 ? ' [muted]' : '';
+            if (el.childNodes[0]) el.childNodes[0].textContent = `${nPrefix}${(seg.end - seg.start).toFixed(1)}s${sTxt}${vTxt}`;
           };
+
           const stopAuto = startEdgeAutoScroll(() => lastClientX, () => apply(lastClientX));
-          const onMove = ev => { lastClientX = ev.clientX; apply(lastClientX); };
+          const onMove = ev => { lastClientX = ev.clientX; apply(lastClientX, ev.clientY); };
           const onUp = () => {
             stopAuto();
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
             renderClips();
+            renderFrame(true);
           };
           window.addEventListener('mousemove', onMove);
           window.addEventListener('mouseup', onUp);
@@ -2995,13 +3012,14 @@
           const dt = ((clientX - curRect.left) - initOffsetX) / Math.max(1, curRect.width) * duration;
           let rawS = initStart, rawE = initEnd;
           if (mode === 'move') {
-            rawS = snapTime(Math.max(0, Math.min(duration - len, initStart + dt)), clip.id, 'clip');
+            rawS = snapTime(Math.max(0, initStart + dt), clip.id, 'clip');
             rawE = rawS + len;
           } else if (mode === 'left') {
             rawS = snapTime(initStart + dt, clip.id, 'clip');
           } else {
             rawE = snapTime(initEnd + dt, clip.id, 'clip');
           }
+          maybeExtendDuration(rawE);
           const fixed = resolveNoCollision(clip, 'clip', rawS, rawE, mode);
           clip.start = Number(fixed.start.toFixed(2));
           clip.end = Number(fixed.end.toFixed(2));
@@ -3743,9 +3761,25 @@
 
   let isDraggingOverlay = false;
 
+  function getContentEnd() {
+    let maxE = 0;
+    videoSegments.forEach(s => { if (s.end > maxE) maxE = s.end; });
+    clips.forEach(c => { if (c.end > maxE) maxE = c.end; });
+    audioClips.forEach(a => { if (a.end > maxE) maxE = a.end; });
+    return maxE;
+  }
+
+  function maybeExtendDuration(endT) {
+    if (isFinite(endT) && endT > duration) {
+      duration = Number(endT.toFixed(2));
+      renderRuler();
+      renderClips();
+    }
+  }
+
   function renderCanvasOverlay() {
     if (isDraggingOverlay) return;
-    if (isExporting || !duration || !video.videoWidth) {
+    if (isExporting || !duration) {
       if (lastOverlaySig !== 'hidden') {
         canvasOverlay.innerHTML = '';
         canvasOverlay.style.display = 'none';
@@ -3754,8 +3788,8 @@
       return;
     }
 
-    const censors = getActiveMulti('censor', video.currentTime);
-    const texts = getActiveMulti('text', video.currentTime);
+    const censors = getActiveMulti('censor', timelineTime);
+    const texts = getActiveMulti('text', timelineTime);
     if (!censors.length && !texts.length) {
       if (lastOverlaySig !== 'empty') {
         canvasOverlay.innerHTML = '';
@@ -3917,9 +3951,8 @@
 
   // --- Frame Render Pipeline ---
   function renderFrame(force = false) {
-    if (!video.videoWidth || !video.videoHeight || video.readyState < 2) return;
     const now = performance.now();
-    const curTime = video.currentTime;
+    const curTime = timelineTime;
     if (!force && curTime === lastRenderedVideoTime) return;
 
     const state = evaluateEffects(curTime);
@@ -3928,56 +3961,67 @@
     lastRenderStamp = now;
     lastRenderedVideoTime = curTime;
 
-    const size = getPreviewSize(video.videoWidth, video.videoHeight);
+    const vwSrc = video.videoWidth || outCanvas.width || 640;
+    const vhSrc = video.videoHeight || outCanvas.height || 360;
+    const size = getPreviewSize(vwSrc, vhSrc);
     const vw = size.w, vh = size.h;
     if (outCanvas.width !== vw || outCanvas.height !== vh) {
       outCanvas.width = vw; outCanvas.height = vh;
       fitPreviewCanvas();
     }
 
-    const resRatio = Math.max(0.05, Math.min(1, (state.targetResH || sourceResH) / Math.max(1, sourceResH || vw)));
-    const scale = Math.max(0.05, Math.min(1, state.quality.val * resRatio));
-    const sw = Math.max(2, Math.round(vw * scale));
-    const sh = Math.max(2, Math.round(vh * scale));
-    if (workCanvas.width !== sw || workCanvas.height !== sh) {
-      workCanvas.width = sw; workCanvas.height = sh;
-    }
-
-    const fp = [];
-    if (state.saturation.val !== 100) fp.push(`saturate(${Math.max(0, state.saturation.val)}%)`);
-    if (state.contrast.val !== 100) fp.push(`contrast(${Math.max(0, state.contrast.val)}%)`);
-    if (state.brightness.val !== 100) fp.push(`brightness(${Math.max(0, state.brightness.val)}%)`);
-    if (state.hue.val !== 0) fp.push(`hue-rotate(${state.hue.val}deg)`);
-    if (state.invert.val > 0) fp.push(`invert(${Math.max(0, Math.min(100, state.invert.val))}%)`);
-    if (state.sepia.val > 0) fp.push(`sepia(${Math.max(0, Math.min(100, state.sepia.val))}%)`);
-    if (state.blur.val > 0) fp.push(`blur(${Math.max(0, Math.min(250, state.blur.val))}px)`);
-    const filterStr = fp.length ? fp.join(' ') : 'none';
-    workCtx.filter = filterStr;
-    workCtx.drawImage(video, 0, 0, sw, sh);
-    if (filterStr !== 'none') workCtx.filter = 'none';
-
-    outCtx.imageSmoothingEnabled = state.quality.opts.pixelated !== 'pixelated';
-    outCtx.clearRect(0, 0, vw, vh);
     const activeSeg = getActiveSegment(curTime);
-    const segRot = activeSeg ? (sampleSegmentKeyframes(activeSeg, curTime).rotate || 0) : 0;
-    const shakeAmt = Math.max(0, state.shake.val);
-    outCtx.save();
-    if (segRot) {
-      outCtx.translate(vw / 2, vh / 2);
-      outCtx.rotate(segRot * Math.PI / 180);
-      outCtx.translate(-vw / 2, -vh / 2);
-    }
-    if (shakeAmt > 0) {
-      const spd = Math.max(1, state.shake.opts.speed || 12);
-      const t = curTime * spd;
-      const ox = (Math.sin(t * 7.3) + Math.cos(t * 13.1)) * 0.5 * shakeAmt;
-      const oy = (Math.cos(t * 9.7) + Math.sin(t * 11.3)) * 0.5 * shakeAmt;
-      const pad = Math.min(shakeAmt, Math.min(vw, vh) * 0.15);
-      outCtx.drawImage(workCanvas, ox - pad, oy - pad, vw + pad * 2, vh + pad * 2);
+    const hasVideoFrame = activeSeg && video.videoWidth && video.videoHeight && video.readyState >= 2;
+
+    if (hasVideoFrame) {
+      const resRatio = Math.max(0.05, Math.min(1, (state.targetResH || sourceResH) / Math.max(1, sourceResH || vw)));
+      const scale = Math.max(0.05, Math.min(1, state.quality.val * resRatio));
+      const sw = Math.max(2, Math.round(vw * scale));
+      const sh = Math.max(2, Math.round(vh * scale));
+      if (workCanvas.width !== sw || workCanvas.height !== sh) {
+        workCanvas.width = sw; workCanvas.height = sh;
+      }
+
+      const fp = [];
+      if (state.saturation.val !== 100) fp.push(`saturate(${Math.max(0, state.saturation.val)}%)`);
+      if (state.contrast.val !== 100) fp.push(`contrast(${Math.max(0, state.contrast.val)}%)`);
+      if (state.brightness.val !== 100) fp.push(`brightness(${Math.max(0, state.brightness.val)}%)`);
+      if (state.hue.val !== 0) fp.push(`hue-rotate(${state.hue.val}deg)`);
+      if (state.invert.val > 0) fp.push(`invert(${Math.max(0, Math.min(100, state.invert.val))}%)`);
+      if (state.sepia.val > 0) fp.push(`sepia(${Math.max(0, Math.min(100, state.sepia.val))}%)`);
+      if (state.blur.val > 0) fp.push(`blur(${Math.max(0, Math.min(250, state.blur.val))}px)`);
+      const filterStr = fp.length ? fp.join(' ') : 'none';
+      workCtx.filter = filterStr;
+      workCtx.drawImage(video, 0, 0, sw, sh);
+      if (filterStr !== 'none') workCtx.filter = 'none';
+
+      outCtx.imageSmoothingEnabled = state.quality.opts.pixelated !== 'pixelated';
+      outCtx.fillStyle = '#000000';
+      outCtx.fillRect(0, 0, vw, vh);
+      const segRot = sampleSegmentKeyframes(activeSeg, curTime).rotate || 0;
+      const shakeAmt = Math.max(0, state.shake.val);
+      outCtx.save();
+      if (segRot) {
+        outCtx.translate(vw / 2, vh / 2);
+        outCtx.rotate(segRot * Math.PI / 180);
+        outCtx.translate(-vw / 2, -vh / 2);
+      }
+      if (shakeAmt > 0) {
+        const spd = Math.max(1, state.shake.opts.speed || 12);
+        const t = curTime * spd;
+        const ox = (Math.sin(t * 7.3) + Math.cos(t * 13.1)) * 0.5 * shakeAmt;
+        const oy = (Math.cos(t * 9.7) + Math.sin(t * 11.3)) * 0.5 * shakeAmt;
+        const pad = Math.min(shakeAmt, Math.min(vw, vh) * 0.15);
+        outCtx.drawImage(workCanvas, ox - pad, oy - pad, vw + pad * 2, vh + pad * 2);
+      } else {
+        outCtx.drawImage(workCanvas, 0, 0, vw, vh);
+      }
+      outCtx.restore();
     } else {
-      outCtx.drawImage(workCanvas, 0, 0, vw, vh);
+      // No active video segment (gap or past end of video): render clean black screen
+      outCtx.fillStyle = '#000000';
+      outCtx.fillRect(0, 0, vw, vh);
     }
-    outCtx.restore();
 
     const posterizeLvl = Math.round(state.posterize.val);
     const noiseAmt = state.noise.val;
@@ -4068,9 +4112,16 @@
   // --- Playback Loop & Segment Skipping ---
   let lastPctStr = '';
   let lastTimeStr = '';
+  let timelineTime = 0;
+  let lastTickNow = 0;
+
+  function getMappedSourceTime(seg, tlTime) {
+    const baseSrc = typeof seg.srcStart === 'number' ? seg.srcStart : seg.start;
+    return Math.max(0, baseSrc + (tlTime - seg.start));
+  }
 
   function updatePlayheads(overrideTime = null) {
-    const t = overrideTime !== null ? overrideTime : video.currentTime;
+    const t = overrideTime !== null ? overrideTime : timelineTime;
     const pctStr = (duration ? (t / duration) * 100 : 0).toFixed(3) + '%';
     if (pctStr !== lastPctStr) {
       lastPctStr = pctStr;
@@ -4090,23 +4141,31 @@
     }
   }
 
-  function tick() {
+  function tick(now) {
+    const dtSec = lastTickNow ? Math.min(0.25, (now - lastTickNow) / 1000) : 0;
+    lastTickNow = now;
     if (isPlaying || isExporting) {
       if ((!isFinite(duration) || duration <= 0) && isFinite(video.duration) && video.duration > 0) {
         finalizeLoadedMetadata(video.duration);
       }
-      const seg = getActiveSegment(video.currentTime);
+      timelineTime += dtSec;
+      const seg = getActiveSegment(timelineTime);
       if (seg) {
-        const sv = sampleSegmentKeyframes(seg, video.currentTime);
+        const sv = sampleSegmentKeyframes(seg, timelineTime);
         const targetRate = Math.max(0.1, Number(sv.speed) || 1);
         if (Math.abs(video.playbackRate - targetRate) > 0.01) video.playbackRate = targetRate;
         const targetVol = Math.max(0, Math.min(1, masterVolume * (sv.volume ?? 1)));
         if (Math.abs(video.volume - targetVol) > 0.01) video.volume = targetVol;
-      } else if (videoSegments.length) {
-        // Skip deleted gaps during playback/export
-        const nextStart = findNextSegmentStart(video.currentTime);
-        if (nextStart !== null) {
-          video.currentTime = nextStart;
+        const expectedSrc = getMappedSourceTime(seg, timelineTime);
+        if (Math.abs(video.currentTime - expectedSrc) > 0.3 && !video.seeking) {
+          video.currentTime = expectedSrc;
+        }
+        if (video.paused) video.play().catch(() => {});
+      } else {
+        const contentEnd = getContentEnd();
+        if (timelineTime < contentEnd) {
+          // Over a gap or past the last video segment (e.g. text/censor on black screen)
+          if (!video.paused) video.pause();
         } else {
           video.pause();
           isPlaying = false;
@@ -4120,7 +4179,7 @@
       if (isExporting) {
         const endT = videoSegments.length ? Math.max(...videoSegments.map(s => s.end)) : duration;
         const startT = videoSegments.length ? Math.min(...videoSegments.map(s => s.start)) : 0;
-        const pct = Math.max(0, Math.min(100, Math.round(((video.currentTime - startT) / Math.max(0.1, endT - startT)) * 100)));
+        const pct = Math.max(0, Math.min(100, Math.round(((timelineTime - startT) / Math.max(0.1, endT - startT)) * 100)));
         if (exportFill) exportFill.style.width = pct + '%';
         exportStatus.textContent = `${pct}%`;
       }
@@ -4171,6 +4230,7 @@
   function loadFile(file) {
     if (!file) return;
     if (currentObjectUrl) { URL.revokeObjectURL(currentObjectUrl); currentObjectUrl = null; }
+    currentSourceFile = file;
     currentObjectUrl = URL.createObjectURL(file);
     sourceFileSize = file.size || 0;
     currentVideoMeta = { name: file.name, size: sourceFileSize, duration: 0, width: 0, height: 0, kbps: sourceKbps };
@@ -4193,10 +4253,13 @@
 
   function requestSeek(t) {
     t = Math.max(0, Math.min(duration || 0, t));
+    timelineTime = t;
     updatePlayheads(t);
-    if (video.seeking) { pendingSeekTime = t; return; }
+    const seg = getActiveSegment(t);
+    const srcT = seg ? getMappedSourceTime(seg, t) : t;
+    if (video.seeking) { pendingSeekTime = srcT; return; }
     pendingSeekTime = null;
-    video.currentTime = t;
+    video.currentTime = srcT;
   }
 
   function finalizeLoadedMetadata(realDuration) {
@@ -4221,6 +4284,7 @@
         id: segIdSeq++,
         trackId: targetTrackId,
         name: currentVideoMeta ? currentVideoMeta.name : 'video',
+        srcStart: 0,
         start: 0,
         end: Number(duration.toFixed(2)),
         speed: 1,
@@ -4262,20 +4326,74 @@
     if (video.readyState >= 2) renderFrame(true);
   });
 
+  // Fast 5ms WebM tail scanner: reads only the last few MB of a huge unindexed WebM file
+  // to find the last Cluster Timecode (0x1F43B675 -> 0xE7) with zero seeking overhead.
+  async function readWebmDurationFromTail(file) {
+    if (!file || !file.size) return 0;
+    const isWebm = (file.type && file.type.includes('webm')) || /\.webm$/i.test(file.name || '');
+    if (!isWebm) return 0;
+    const tailSizes = [2 * 1024 * 1024, 8 * 1024 * 1024];
+    for (const chunkSize of tailSizes) {
+      try {
+        const start = Math.max(0, file.size - chunkSize);
+        const buf = new Uint8Array(await file.slice(start, file.size).arrayBuffer());
+        let maxMs = 0;
+        for (let i = 0; i < buf.length - 12; i++) {
+          // Cluster ID: 1F 43 B6 75
+          if (buf[i] === 0x1F && buf[i + 1] === 0x43 && buf[i + 2] === 0xB6 && buf[i + 3] === 0x75) {
+            // Skip Cluster VINT size
+            let p = i + 4;
+            const first = buf[p];
+            if (!first) continue;
+            let len = 1;
+            let mask = 0x80;
+            while (len <= 8 && (first & mask) === 0) { mask >>= 1; len++; }
+            p += len;
+            // Search next ~16 bytes for Timecode element (0xE7)
+            for (let j = p; j < Math.min(buf.length - 2, p + 16); j++) {
+              if (buf[j] === 0xE7) {
+                const szByte = buf[j + 1];
+                const sz = szByte & 0x7F;
+                if (sz >= 1 && sz <= 8 && j + 2 + sz <= buf.length) {
+                  let tc = 0;
+                  for (let k = 0; k < sz; k++) tc = tc * 256 + buf[j + 2 + k];
+                  if (tc > maxMs && tc < 864000000) maxMs = tc;
+                }
+                break;
+              }
+            }
+          }
+        }
+        if (maxMs > 0) return maxMs / 1000;
+        if (start === 0) break;
+      } catch {
+        break;
+      }
+    }
+    return 0;
+  }
+
   video.addEventListener('loadedmetadata', () => {
     // Always initialize canvas & UI right away so the video is never stuck hidden
     const initialDur = (isFinite(video.duration) && video.duration > 0) ? video.duration : 0;
     finalizeLoadedMetadata(initialDur);
 
     if (!isFinite(video.duration) || video.duration === 0) {
-      // Gently probe real WebM duration via a single end-seek, then return to 0 and redraw
+      // 1. Fast zero-seek WebM tail scan (instant even on 2GB-30GB unindexed screen recordings)
+      readWebmDurationFromTail(currentSourceFile).then(tailDur => {
+        if (tailDur > 0 && (!isFinite(duration) || duration <= 0)) {
+          finalizeLoadedMetadata(tailDur);
+        }
+      });
+
+      // 2. Also probe via end-seek as backup when duration is still missing
       let probed = false;
       const restoreAndUpdate = () => {
         if (probed) return;
         const candDur = (isFinite(video.duration) && video.duration > 0)
           ? video.duration
           : (isFinite(video.currentTime) && video.currentTime > 0 && video.currentTime < 1e6 ? video.currentTime : 0);
-        if (candDur <= 0) return; // keep waiting until we have a real finite duration
+        if (candDur <= 0) return;
         probed = true;
         clearTimeout(probeTimer);
         video.removeEventListener('seeked', restoreAndUpdate);
@@ -4302,10 +4420,12 @@
         try { video.currentTime = 0; } catch {}
         if (fallback > 0) finalizeLoadedMetadata(fallback);
       }, 1500);
-      video.addEventListener('seeked', restoreAndUpdate);
-      video.addEventListener('timeupdate', restoreAndUpdate);
-      video.addEventListener('durationchange', restoreAndUpdate);
-      try { video.currentTime = 1e7; } catch {}
+      if (!currentSourceFile || !/\.webm$/i.test(currentSourceFile.name || '')) {
+        video.addEventListener('seeked', restoreAndUpdate);
+        video.addEventListener('timeupdate', restoreAndUpdate);
+        video.addEventListener('durationchange', restoreAndUpdate);
+        try { video.currentTime = 1e7; } catch {}
+      }
     }
   });
 
@@ -4359,10 +4479,13 @@
   playBtn.addEventListener('click', () => {
     if (!duration) return;
     if (video.paused) {
-      if (!getActiveSegment(video.currentTime) && videoSegments.length) {
-        const ns = findNextSegmentStart(video.currentTime);
-        video.currentTime = ns !== null ? ns : videoSegments[0].start;
+      if (!getActiveSegment(timelineTime) && videoSegments.length) {
+        const ns = findNextSegmentStart(timelineTime);
+        timelineTime = ns !== null ? ns : videoSegments[0].start;
       }
+      const curSeg = getActiveSegment(timelineTime);
+      if (curSeg) video.currentTime = getMappedSourceTime(curSeg, timelineTime);
+      lastTickNow = performance.now();
       video.play();
       isPlaying = true;
       playBtn.textContent = 'pause';
