@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ads</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 16px;
+            background-color: #0d0d0d;
+            color: #d1d1d1;
+            font-family: 'Courier New', Courier, monospace;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 16px;
+        }
+
+        header h1 {
+            margin: 0 0 6px;
+            font-size: 1.5rem;
+        }
+
+        header a {
+            color: #9ecbff;
+            text-decoration: none;
+            font-size: 0.9rem;
+        }
+
+        header a:hover {
+            text-decoration: underline;
+        }
+
+        .container {
+            max-width: 1280px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .ad-slot {
+            background-color: #161616;
+            border: 1px dashed #333;
+            border-radius: 6px;
+            padding: 12px;
+            min-height: 120px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .ad-label {
+            font-size: 0.7rem;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            margin-bottom: 8px;
+        }
+
+        .ad-banner {
+            min-height: 100px;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 200px 1fr 200px;
+            gap: 16px;
+            align-items: start;
+        }
+
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .sidebar .ad-slot {
+            min-height: 280px;
+        }
+
+        .ad-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 16px;
+        }
+
+        .ad-grid .ad-slot {
+            min-height: 250px;
+        }
+
+        @media (max-width: 900px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Ads</h1>
+        <a href="../">&larr; Back to home</a>
+    </header>
+
+    <div class="container">
+        <!-- Top leaderboard ad -->
+        <div class="ad-slot ad-banner">
+            <span class="ad-label">Ad</span>
+            <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+        </div>
+
+        <div class="layout">
+            <!-- Left sidebar ads -->
+            <aside class="sidebar">
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+            </aside>
+
+            <!-- Main ad grid -->
+            <main class="ad-grid">
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+            </main>
+
+            <!-- Right sidebar ads -->
+            <aside class="sidebar">
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+                <div class="ad-slot">
+                    <span class="ad-label">Ad</span>
+                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                </div>
+            </aside>
+        </div>
+
+        <!-- Bottom leaderboard ad -->
+        <div class="ad-slot ad-banner">
+            <span class="ad-label">Ad</span>
+            <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+        </div>
+    </div>
+</body>
+</html>
