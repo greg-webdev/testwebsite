@@ -38,11 +38,12 @@
         }
 
         .container {
-            max-width: 1280px;
+            max-width: 1200px;
             margin: 0 auto;
             display: flex;
             flex-direction: column;
             gap: 16px;
+            align-items: center;
         }
 
         .ad-slot {
@@ -50,12 +51,12 @@
             border: 1px dashed #333;
             border-radius: 6px;
             padding: 12px;
-            min-height: 120px;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            overflow: hidden;
+            overflow: auto;
+            max-width: 100%;
         }
 
         .ad-label {
@@ -66,43 +67,50 @@
             margin-bottom: 8px;
         }
 
-        .ad-banner {
-            min-height: 100px;
+        .direct-link {
+            display: inline-block;
+            padding: 10px 18px;
+            background-color: #2563eb;
+            color: #ffffff;
+            text-decoration: none;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 0.95rem;
+        }
+
+        .direct-link:hover {
+            background-color: #1d4ed8;
         }
 
         .layout {
+            width: 100%;
             display: grid;
-            grid-template-columns: 200px 1fr 200px;
+            grid-template-columns: 190px 1fr 190px;
             gap: 16px;
             align-items: start;
         }
 
-        .sidebar {
+        .center-column {
             display: flex;
             flex-direction: column;
             gap: 16px;
+            align-items: center;
+            width: 100%;
         }
 
-        .sidebar .ad-slot {
-            min-height: 280px;
-        }
-
-        .ad-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-            gap: 16px;
-        }
-
-        .ad-grid .ad-slot {
-            min-height: 250px;
+        .native-slot {
+            width: 100%;
         }
 
         @media (max-width: 900px) {
             .layout {
                 grid-template-columns: 1fr;
+                justify-items: center;
             }
         }
     </style>
+    <script data-cfasync="false" src="https://bauval.org/14/93d19e59b2f404cd800ccc18edb04b69"></script>
+    <script data-cfasync="false" src="https://abscloud.org/1/47bf3641d03af723e63d70e495e929fb"></script>
 </head>
 <body>
     <header>
@@ -111,134 +119,112 @@
     </header>
 
     <div class="container">
-        <!-- Top leaderboard ads -->
-        <div class="ad-slot ad-banner">
-            <span class="ad-label">Ad</span>
-            <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+        <!-- 728x90 Leaderboard -->
+        <div class="ad-slot">
+            <span class="ad-label">Ad 728x90</span>
+            <script>
+              atOptions = {
+                'key' : '16861c1e47cab5f5435159271702f6f6',
+                'format' : 'iframe',
+                'height' : 90,
+                'width' : 728,
+                'params' : {}
+              };
+            </script>
+            <script data-cfasync="false" src="https://bauval.org/22/16861c1e47cab5f5435159271702f6f6"></script>
         </div>
-        <div class="ad-slot ad-banner">
-            <span class="ad-label">Ad</span>
-            <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
+
+        <!-- Direct link -->
+        <div class="ad-slot">
+            <span class="ad-label">Sponsored Link</span>
+            <a class="direct-link" href="https://araplhn.org/4/5ee90ab2f1f6e5bf658ac580ced4489a" target="_blank" rel="noopener noreferrer">Open Ad Link</a>
+        </div>
+
+        <!-- 320x50 Banner -->
+        <div class="ad-slot">
+            <span class="ad-label">Ad 320x50</span>
+            <script>
+              atOptions = {
+                'key' : '9758285fcfd4706c1f8a0bc1150e2d41',
+                'format' : 'iframe',
+                'height' : 50,
+                'width' : 320,
+                'params' : {}
+              };
+            </script>
+            <script data-cfasync="false" src="https://bauval.org/22/9758285fcfd4706c1f8a0bc1150e2d41"></script>
         </div>
 
         <div class="layout">
-            <!-- Left sidebar ads -->
-            <aside class="sidebar">
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
-                </div>
+            <!-- Left sidebar: 160x300 -->
+            <aside class="ad-slot">
+                <span class="ad-label">Ad 160x300</span>
+                <script>
+                  atOptions = {
+                    'key' : 'f1eae74ae016d73bfbf0b7f51083a9d5',
+                    'format' : 'iframe',
+                    'height' : 300,
+                    'width' : 160,
+                    'params' : {}
+                  };
+                </script>
+                <script data-cfasync="false" src="https://bauval.org/22/f1eae74ae016d73bfbf0b7f51083a9d5"></script>
             </aside>
 
-            <!-- Main ad grid -->
-            <main class="ad-grid">
+            <!-- Center column -->
+            <main class="center-column">
+                <!-- 300x250 Medium Rectangle -->
                 <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
+                    <span class="ad-label">Ad 300x250</span>
+                    <script>
+                      atOptions = {
+                        'key' : '14d936d6e80cd42fe597c82a8444ca65',
+                        'format' : 'iframe',
+                        'height' : 250,
+                        'width' : 300,
+                        'params' : {}
+                      };
+                    </script>
+                    <script data-cfasync="false" src="https://bauval.org/22/14d936d6e80cd42fe597c82a8444ca65"></script>
                 </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
+
+                <!-- Native Banner -->
+                <div class="ad-slot native-slot">
+                    <span class="ad-label">Native Ad</span>
+                    <script async fetchpriority="high" data-cfasync="false" src="https://bauval.org/21/67e399e6837c0bc762ade188e7999bac"></script>
+                    <div id="container-67e399e6837c0bc762ade188e7999bac"></div>
                 </div>
             </main>
 
-            <!-- Right sidebar ads -->
-            <aside class="sidebar">
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-                </div>
-                <div class="ad-slot">
-                    <span class="ad-label">Ad</span>
-                    <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
-                </div>
+            <!-- Right sidebar: 160x600 -->
+            <aside class="ad-slot">
+                <span class="ad-label">Ad 160x600</span>
+                <script>
+                  atOptions = {
+                    'key' : '380b7722f3c01fa36a0d45ac65689377',
+                    'format' : 'iframe',
+                    'height' : 600,
+                    'width' : 160,
+                    'params' : {}
+                  };
+                </script>
+                <script data-cfasync="false" src="https://bauval.org/22/380b7722f3c01fa36a0d45ac65689377"></script>
             </aside>
         </div>
 
-        <!-- Bottom leaderboard ads -->
-        <div class="ad-slot ad-banner">
-            <span class="ad-label">Ad</span>
-            <script data-cfasync="false" src="https://bicea.org/14/bdc31b731a5a1c7d43d834c1c671fdc9"></script>
-        </div>
-        <div class="ad-slot ad-banner">
-            <span class="ad-label">Ad</span>
-            <script data-cfasync="false" src="https://afders.org/1/4673538ddf88660a96a461dba156a5ad"></script>
+        <!-- 468x60 Banner -->
+        <div class="ad-slot">
+            <span class="ad-label">Ad 468x60</span>
+            <script>
+              atOptions = {
+                'key' : '4fb748fe2b28fc2696b21cfa1781795d',
+                'format' : 'iframe',
+                'height' : 60,
+                'width' : 468,
+                'params' : {}
+              };
+            </script>
+            <script data-cfasync="false" src="https://bauval.org/22/4fb748fe2b28fc2696b21cfa1781795d"></script>
         </div>
     </div>
 </body>
