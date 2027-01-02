@@ -8,130 +8,164 @@
     <style>
         * {
             box-sizing: border-box;
+            margin: 0;
+            padding: 0;
         }
 
+        :root {
+            --bg: #1a1a1a;
+            --surface: #222222;
+            --border: #333333;
+            --text: #d4d4d4;
+            --text-muted: #8a8a8a;
+            --link: #9e9e9e;
+            --link-hover: #e5e5e5;
+            --alert-bg: #241919;
+            --alert-border: #7a3333;
+            --alert-text: #d9a3a3;
+        }
+
+        body.light-mode {
+            --bg: #f2f2f2;
+            --surface: #e6e6e6;
+            --border: #cccccc;
+            --text: #222222;
+            --text-muted: #666666;
+            --link: #555555;
+            --link-hover: #000000;
+            --alert-bg: #f5e6e6;
+            --alert-border: #a34d4d;
+            --alert-text: #5e2222;
+        }
+
+        html,
         body {
-            margin: 0;
-            padding: 16px;
-            background-color: #0d0d0d;
-            color: #d1d1d1;
+            width: 100%;
+            min-height: 100%;
+            background-color: var(--bg);
+            color: var(--text);
             font-family: 'Courier New', Courier, monospace;
+            overflow-x: hidden;
         }
 
         header {
-            text-align: center;
-            margin-bottom: 16px;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 6px 12px;
+            background-color: var(--bg);
+            border-bottom: 1px solid var(--border);
         }
 
         header h1 {
-            margin: 0 0 6px;
-            font-size: 1.5rem;
+            font-size: 1rem;
+            font-weight: normal;
         }
 
-        header a {
-            color: #9ecbff;
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        a {
+            color: var(--link);
             text-decoration: none;
-            font-size: 0.9rem;
+            font-size: 0.85rem;
         }
 
-        header a:hover {
-            text-decoration: underline;
+        a:hover {
+            color: var(--link-hover);
         }
 
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-            align-items: center;
+        .text-btn {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-family: inherit;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: color 0.15s ease;
         }
 
-        .ad-slot {
-            background-color: #161616;
-            border: 1px dashed #333;
-            border-radius: 6px;
-            padding: 12px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            overflow: auto;
-            max-width: 100%;
-        }
-
-        .ad-label {
-            font-size: 0.7rem;
-            color: #666;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            margin-bottom: 8px;
-        }
-
-        .direct-link {
-            display: inline-block;
-            padding: 10px 18px;
-            background-color: #2563eb;
+        .text-btn:hover {
             color: #ffffff;
-            text-decoration: none;
-            border-radius: 6px;
-            font-weight: bold;
-            font-size: 0.95rem;
         }
 
-        .direct-link:hover {
-            background-color: #1d4ed8;
-        }
-
-        .layout {
-            width: 100%;
-            display: grid;
-            grid-template-columns: 190px 1fr 190px;
-            gap: 16px;
-            align-items: start;
-        }
-
-        .center-column {
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-            align-items: center;
-            width: 100%;
-        }
-
-        .native-slot {
-            width: 100%;
+        body.light-mode .text-btn:hover {
+            color: #000000;
         }
 
         .disclaimer {
             width: 100%;
-            background-color: #2a1212;
-            border: 3px solid #ef4444;
-            border-radius: 8px;
-            padding: 20px 24px;
+            background-color: var(--alert-bg);
+            border-bottom: 1px solid var(--alert-border);
+            padding: 12px 16px;
             text-align: center;
-            color: #fecaca;
+            color: var(--alert-text);
         }
 
         .disclaimer h2 {
-            margin: 0 0 10px;
-            font-size: 1.6rem;
-            color: #f87171;
+            margin: 0 0 4px;
+            font-size: 0.95rem;
             text-transform: uppercase;
             letter-spacing: 0.08em;
         }
 
         .disclaimer p {
             margin: 0;
-            font-size: 1.05rem;
-            line-height: 1.5;
+            font-size: 0.8rem;
+            line-height: 1.4;
         }
 
-        @media (max-width: 900px) {
-            .layout {
-                grid-template-columns: 1fr;
-                justify-items: center;
-            }
+        .ad-wall {
+            width: 100%;
+            display: flex;
+            flex-wrap: wrap;
+            align-content: flex-start;
+            align-items: stretch;
+            justify-content: flex-start;
+            gap: 0;
+            font-size: 0;
+            line-height: 0;
+        }
+
+        .ad-cell {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            flex: 0 0 auto;
+        }
+
+        .ad-cell-native {
+            width: 100%;
+            min-height: 120px;
+            font-size: 0.85rem;
+            line-height: normal;
+        }
+
+        .ad-cell-link {
+            font-size: 0.8rem;
+            line-height: 1;
+            background-color: var(--surface);
+            color: var(--link);
+            padding: 6px 10px;
+            border-radius: 2px;
+        }
+
+        .ad-cell-link:hover {
+            color: var(--link-hover);
+        }
+
+        #white-flash {
+            position: fixed;
+            inset: 0;
+            background-color: #ffffff;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 9999;
         }
     </style>
     <script data-cfasync="false" src="https://bauval.org/14/93d19e59b2f404cd800ccc18edb04b69"></script>
@@ -139,131 +173,126 @@
 </head>
 
 <body>
+    <div id="white-flash"></div>
+
     <header>
         <h1>Ads</h1>
-        <a href="../">&larr; Back to home</a>
+        <div class="header-controls">
+            <button id="theme-btn" class="text-btn" type="button">light mode</button>
+            <a href="../">&larr; Back</a>
+        </div>
     </header>
 
-    <div class="container">
-        <section class="disclaimer" role="alert">
-            <h2>&#9888;&#65039; Disclaimer</h2>
-            <p>
-                All ads, popups, redirects, and links on this page are served by third-party ad networks.
-                I do not control, endorse, or verify them, and I am <strong>not responsible</strong> for
-                anything shown in the ads or what happens if you click them. Proceed at your own risk.
-            </p>
-        </section>
+    <section class="disclaimer" role="alert">
+        <h2>Disclaimer</h2>
+        <p>
+            All ads, popups, redirects, and links on this page are served by third-party ad networks.
+            I do not control, endorse, or verify them, and I am <strong>not responsible</strong> for
+            anything shown in the ads or what happens if you click them. Proceed at your own risk.
+        </p>
+    </section>
 
-        <!-- 728x90 Leaderboard -->
-        <div class="ad-slot">
-            <span class="ad-label">Ad 728x90</span>
-            <script>
-                atOptions = {
-                    'key': '16861c1e47cab5f5435159271702f6f6',
-                    'format': 'iframe',
-                    'height': 90,
-                    'width': 728,
-                    'params': {}
-                };
-            </script>
-            <script data-cfasync="false" src="https://bauval.org/22/16861c1e47cab5f5435159271702f6f6"></script>
+    <main id="ad-wall" class="ad-wall">
+        <!-- Native Ad (full width) -->
+        <div class="ad-cell ad-cell-native">
+            <script async fetchpriority="high" data-cfasync="false"
+                src="https://bauval.org/21/67e399e6837c0bc762ade188e7999bac"></script>
+            <div id="container-67e399e6837c0bc762ade188e7999bac"></div>
         </div>
+    </main>
 
-        <!-- Direct link -->
-        <div class="ad-slot">
-            <span class="ad-label">Sponsored Link</span>
-            <a class="direct-link" href="https://araplhn.org/4/5ee90ab2f1f6e5bf658ac580ced4489a" target="_blank"
-                rel="noopener noreferrer">Open Ad Link</a>
-        </div>
+    <script>
+        (function () {
+            const btn = document.getElementById('theme-btn');
+            const flash = document.getElementById('white-flash');
+            let step = 0;
 
-        <!-- 320x50 Banner -->
-        <div class="ad-slot">
-            <span class="ad-label">Ad 320x50</span>
-            <script>
-                atOptions = {
-                    'key': '9758285fcfd4706c1f8a0bc1150e2d41',
-                    'format': 'iframe',
-                    'height': 50,
-                    'width': 320,
-                    'params': {}
-                };
-            </script>
-            <script data-cfasync="false" src="https://bauval.org/22/9758285fcfd4706c1f8a0bc1150e2d41"></script>
-        </div>
+            btn.addEventListener('click', () => {
+                if (document.body.classList.contains('light-mode')) {
+                    document.body.classList.remove('light-mode');
+                    btn.textContent = 'light mode';
+                    step = 0;
+                    return;
+                }
 
-        <div class="layout">
-            <!-- Left sidebar: 160x300 -->
-            <aside class="ad-slot">
-                <span class="ad-label">Ad 160x300</span>
-                <script>
-                    atOptions = {
-                        'key': 'f1eae74ae016d73bfbf0b7f51083a9d5',
-                        'format': 'iframe',
-                        'height': 300,
-                        'width': 160,
-                        'params': {}
-                    };
-                </script>
-                <script data-cfasync="false" src="https://bauval.org/22/f1eae74ae016d73bfbf0b7f51083a9d5"></script>
-            </aside>
+                if (step === 0) {
+                    btn.textContent = 'are you sure?';
+                    step = 1;
+                } else if (step === 1) {
+                    step = 2;
+                    setTimeout(() => {
+                        flash.style.transition = 'none';
+                        flash.style.opacity = '1';
+                        void flash.offsetWidth;
 
-            <!-- Center column -->
-            <main class="center-column">
-                <!-- 300x250 Medium Rectangle -->
-                <div class="ad-slot">
-                    <span class="ad-label">Ad 300x250</span>
-                    <script>
-                        atOptions = {
-                            'key': '14d936d6e80cd42fe597c82a8444ca65',
-                            'format': 'iframe',
-                            'height': 250,
-                            'width': 300,
-                            'params': {}
-                        };
-                    </script>
-                    <script data-cfasync="false" src="https://bauval.org/22/14d936d6e80cd42fe597c82a8444ca65"></script>
-                </div>
+                        setTimeout(() => {
+                            document.body.classList.add('light-mode');
+                            btn.textContent = 'dark mode';
+                            flash.style.transition = 'opacity 4s linear';
+                            flash.style.opacity = '0';
+                            step = 0;
+                        }, 1000);
+                    }, 500);
+                }
+            });
+        })();
 
-                <!-- Native Banner -->
-                <div class="ad-slot native-slot">
-                    <span class="ad-label">Native Ad</span>
-                    <script async fetchpriority="high" data-cfasync="false"
-                        src="https://bauval.org/21/67e399e6837c0bc762ade188e7999bac"></script>
-                    <div id="container-67e399e6837c0bc762ade188e7999bac"></div>
-                </div>
-            </main>
+        (function () {
+            const wall = document.getElementById('ad-wall');
+            const directUrl = 'https://araplhn.org/4/5ee90ab2f1f6e5bf658ac580ced4489a';
 
-            <!-- Right sidebar: 160x600 -->
-            <aside class="ad-slot">
-                <span class="ad-label">Ad 160x600</span>
-                <script>
-                    atOptions = {
-                        'key': '380b7722f3c01fa36a0d45ac65689377',
-                        'format': 'iframe',
-                        'height': 600,
-                        'width': 160,
-                        'params': {}
-                    };
-                </script>
-                <script data-cfasync="false" src="https://bauval.org/22/380b7722f3c01fa36a0d45ac65689377"></script>
-            </aside>
-        </div>
+            const zones = [
+                { key: '16861c1e47cab5f5435159271702f6f6', w: 728, h: 90 },
+                { key: '4fb748fe2b28fc2696b21cfa1781795d', w: 468, h: 60 },
+                { key: '9758285fcfd4706c1f8a0bc1150e2d41', w: 320, h: 50 },
+                { key: '14d936d6e80cd42fe597c82a8444ca65', w: 300, h: 250 },
+                { key: 'f1eae74ae016d73bfbf0b7f51083a9d5', w: 160, h: 300 },
+                { key: '380b7722f3c01fa36a0d45ac65689377', w: 160, h: 600 }
+            ];
 
-        <!-- 468x60 Banner -->
-        <div class="ad-slot">
-            <span class="ad-label">Ad 468x60</span>
-            <script>
-                atOptions = {
-                    'key': '4fb748fe2b28fc2696b21cfa1781795d',
-                    'format': 'iframe',
-                    'height': 60,
-                    'width': 468,
-                    'params': {}
-                };
-            </script>
-            <script data-cfasync="false" src="https://bauval.org/22/4fb748fe2b28fc2696b21cfa1781795d"></script>
-        </div>
-    </div>
+            function buildAdCell(zone) {
+                const cell = document.createElement('div');
+                cell.className = 'ad-cell';
+                cell.style.width = zone.w + 'px';
+                cell.style.height = zone.h + 'px';
+
+                const iframe = document.createElement('iframe');
+                iframe.width = zone.w;
+                iframe.height = zone.h;
+                iframe.style.border = '0';
+                iframe.style.display = 'block';
+                iframe.scrolling = 'no';
+                iframe.srcdoc =
+                    '<!DOCTYPE html><html><body style="margin:0;padding:0;overflow:hidden;">' +
+                    '<script>atOptions={key:"' + zone.key + '",format:"iframe",height:' + zone.h + ',width:' + zone.w + ',params:{}};<\/script>' +
+                    '<script data-cfasync="false" src="https://bauval.org/22/' + zone.key + '"><\/script>' +
+                    '</body></html>';
+
+                cell.appendChild(iframe);
+                return cell;
+            }
+
+            function buildLinkCell() {
+                const a = document.createElement('a');
+                a.className = 'ad-cell ad-cell-link';
+                a.href = directUrl;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.textContent = 'Sponsored';
+                return a;
+            }
+
+            // Pack the page with ads in all sizes (isolated per iframe so atOptions never collides)
+            const totalBlocks = 36;
+            for (let i = 0; i < totalBlocks; i++) {
+                const zone = zones[i % zones.length];
+                wall.appendChild(buildAdCell(zone));
+                if (i % 4 === 3) {
+                    wall.appendChild(buildLinkCell());
+                }
+            }
+        })();
+    </script>
 </body>
 
 </html>
