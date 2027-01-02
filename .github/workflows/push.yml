@@ -352,6 +352,61 @@ jobs:
               f.write(root_html)
           EOF
 
+      - name: Fetch Adsterra Stats Snapshot (Optional Secret)
+        env:
+          ADSTERRA_API_KEY: ${{ secrets.ADSTERRA_API_KEY }}
+        run: |
+          mkdir -p ads/cash
+          if [ -z "$ADSTERRA_API_KEY" ]; then
+            echo "ADSTERRA_API_KEY secret not set; skipping stats.json generation."
+            exit 0
+          fi
+          node - << 'ADSTERRA_EOF'
+          const fs = require('fs');
+          const key = process.env.ADSTERRA_API_KEY;
+          const finish = new Date();
+          const start = new Date(Date.now() - 89 * 24 * 60 * 60 * 1000);
+          const fmt = (d) => d.toISOString().slice(0, 10);
+          const qs = 'start_date=' + fmt(start) + '&finish_date=' + fmt(finish);
+          const headers = { 'Accept': 'application/json', 'X-API-Key': key };
+          async function getJson(url) {
+            const res = await fetch(url, { headers });
+            if (!res.ok) throw new Error(url + ' -> HTTP ' + res.status);
+            return res.json();
+          }
+          (async () => {
+            const [domainsRes, dailyRes, byDomainRes] = await Promise.all([
+              getJson('https://api3.adsterratools.com/publisher/domains.json'),
+              getJson('https://api3.adsterratools.com/publisher/stats.json?' + qs + '&group_by=date'),
+              getJson('https://api3.adsterratools.com/publisher/stats.json?' + qs + '&group_by=domain')
+            ]);
+            const nameMap = {};
+            for (const d of (domainsRes.items || domainsRes || [])) {
+              nameMap[String(d.id)] = d.title || d.domain || String(d.id);
+            }
+            const domains = (byDomainRes.items || []).map((r) => ({
+              id: r.domain,
+              title: nameMap[String(r.domain)] || String(r.domain || ''),
+              impression: Number(r.impression) || 0,
+              clicks: Number(r.clicks) || 0,
+              cpm: Number(r.cpm) || 0,
+              revenue: Number(r.revenue) || 0
+            })).sort((a, b) => b.revenue - a.revenue);
+            const daily = (dailyRes.items || []).map((r) => ({
+              date: r.date,
+              impression: Number(r.impression) || 0,
+              clicks: Number(r.clicks) || 0,
+              cpm: Number(r.cpm) || 0,
+              revenue: Number(r.revenue) || 0
+            }));
+            fs.writeFileSync('ads/cash/stats.json', JSON.stringify({ updatedAt: new Date().toISOString(), domains, daily }, null, 2));
+            console.log('[adsterra] Wrote ads/cash/stats.json (' + daily.length + ' days, ' + domains.length + ' domains).');
+          })().catch((err) => {
+            console.error('[adsterra] Failed:', err.message);
+            process.exit(0);
+          });
+          ADSTERRA_EOF
+
       - name: Inject Liquid Glass Ad Support Popup
         run: |
           node - << 'GREG_AD_EOF'

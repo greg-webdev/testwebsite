@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ads / cash</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+    <style>
+        :root {
+            --bg: #000000;
+            --surface: rgba(255, 255, 255, 0.04);
+            --surface-hover: rgba(255, 255, 255, 0.07);
+            --border: rgba(255, 255, 255, 0.12);
+            --text: #e8e8e8;
+            --muted: #888888;
+            --dim: #555555;
+            --ok: #6ee7b7;
+            --warn: #fcd34d;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html,
+        body {
+            min-height: 100%;
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .wrap {
+            width: 100%;
+            max-width: 920px;
+            margin: 0 auto;
+            padding: 36px 20px 64px;
+        }
+
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+            padding-bottom: 18px;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 24px;
+        }
+
+        .title {
+            font-size: 20px;
+            font-weight: 500;
+            letter-spacing: -0.02em;
+        }
+
+        .subtitle {
+            font-size: 12px;
+            color: var(--muted);
+            margin-top: 4px;
+        }
+
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            font-family: inherit;
+            font-size: 12px;
+            color: var(--muted);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 6px 12px;
+            cursor: pointer;
+            transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+        }
+
+        .btn:hover,
+        .btn.is-active {
+            color: #fff;
+            border-color: rgba(255, 255, 255, 0.28);
+            background: var(--surface-hover);
+        }
+
+        .notice {
+            font-size: 12.5px;
+            line-height: 1.5;
+            color: var(--muted);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin-bottom: 20px;
+        }
+
+        .notice.is-warn {
+            color: var(--warn);
+            border-color: rgba(252, 211, 77, 0.28);
+            background: rgba(252, 211, 77, 0.05);
+        }
+
+        .notice code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 11.5px;
+            color: var(--text);
+            background: rgba(255, 255, 255, 0.08);
+            padding: 1px 5px;
+            border-radius: 4px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 16px;
+        }
+
+        .card-label {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--muted);
+            margin-bottom: 8px;
+        }
+
+        .card-value {
+            font-size: 24px;
+            font-weight: 500;
+            letter-spacing: -0.02em;
+            font-variant-numeric: tabular-nums;
+            color: #fff;
+        }
+
+        .card-value.is-money {
+            color: var(--ok);
+        }
+
+        .section {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 18px;
+            margin-bottom: 18px;
+            overflow-x: auto;
+        }
+
+        .section-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+
+        .section-title {
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text);
+        }
+
+        .section-meta {
+            font-size: 11.5px;
+            color: var(--dim);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12.5px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        th,
+        td {
+            text-align: left;
+            padding: 9px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+            white-space: nowrap;
+        }
+
+        th {
+            font-size: 11px;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--muted);
+        }
+
+        td.num,
+        th.num {
+            text-align: right;
+        }
+
+        tr:last-child td {
+            border-bottom: none;
+        }
+
+        .empty {
+            color: var(--dim);
+            font-size: 12.5px;
+            padding: 14px 0;
+        }
+
+        .back {
+            display: inline-block;
+            margin-top: 8px;
+            font-size: 12px;
+            color: var(--muted);
+            text-decoration: none;
+            transition: color 0.16s ease;
+        }
+
+        .back:hover {
+            color: #fff;
+        }
+    </style>
+</head>
+
+<body>
+    <main class="wrap">
+        <header class="topbar">
+            <div>
+                <h1 class="title">/ads/cash</h1>
+                <div class="subtitle" id="updatedAt">loading snapshot…</div>
+            </div>
+            <div class="controls">
+                <button type="button" class="btn is-active" data-range="7">7d</button>
+                <button type="button" class="btn" data-range="30">30d</button>
+                <button type="button" class="btn" data-range="90">90d</button>
+                <button type="button" class="btn" id="refreshBtn">refresh</button>
+            </div>
+        </header>
+
+        <div class="notice" id="statusNotice" hidden></div>
+
+        <section class="grid" aria-label="Summary metrics">
+            <div class="card">
+                <div class="card-label">Revenue</div>
+                <div class="card-value is-money" id="mRevenue">$0.00</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Impressions</div>
+                <div class="card-value" id="mImpressions">0</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Clicks</div>
+                <div class="card-value" id="mClicks">0</div>
+            </div>
+            <div class="card">
+                <div class="card-label">CTR</div>
+                <div class="card-value" id="mCtr">0.00%</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Avg CPM</div>
+                <div class="card-value" id="mCpm">$0.00</div>
+            </div>
+        </section>
+
+        <section class="section">
+            <div class="section-head">
+                <h2 class="section-title">By Domain</h2>
+                <span class="section-meta" id="domainCount">0 domains</span>
+            </div>
+            <div id="domainTableWrap"><div class="empty">No domain data yet.</div></div>
+        </section>
+
+        <section class="section">
+            <div class="section-head">
+                <h2 class="section-title">Daily Breakdown</h2>
+                <span class="section-meta" id="dayCount">0 days</span>
+            </div>
+            <div id="dayTableWrap"><div class="empty">No daily stats yet.</div></div>
+        </section>
+
+        <a class="back" href="/">&larr; back home</a>
+    </main>
+
+    <script>
+        (function () {
+            'use strict';
+
+            let snapshot = null;
+            let activeDays = 7;
+
+            const updatedAtEl = document.getElementById('updatedAt');
+            const noticeEl = document.getElementById('statusNotice');
+            const mRevenue = document.getElementById('mRevenue');
+            const mImpressions = document.getElementById('mImpressions');
+            const mClicks = document.getElementById('mClicks');
+            const mCtr = document.getElementById('mCtr');
+            const mCpm = document.getElementById('mCpm');
+            const domainCount = document.getElementById('domainCount');
+            const dayCount = document.getElementById('dayCount');
+            const domainTableWrap = document.getElementById('domainTableWrap');
+            const dayTableWrap = document.getElementById('dayTableWrap');
+            const refreshBtn = document.getElementById('refreshBtn');
+            const rangeBtns = Array.from(document.querySelectorAll('.btn[data-range]'));
+
+            const fmtMoney = (n) => '$' + (Number(n) || 0).toFixed(4).replace(/(\.\d{2})00$/, '$1');
+            const fmtInt = (n) => Math.round(Number(n) || 0).toLocaleString();
+            const fmtPct = (n) => ((Number(n) || 0) * 100).toFixed(2) + '%';
+
+            function showNotice(html, warn) {
+                noticeEl.innerHTML = html;
+                noticeEl.classList.toggle('is-warn', !!warn);
+                noticeEl.hidden = false;
+            }
+
+            function hideNotice() {
+                noticeEl.hidden = true;
+            }
+
+            function parseDateCutoff(days) {
+                const d = new Date();
+                d.setUTCHours(0, 0, 0, 0);
+                d.setUTCDate(d.getUTCDate() - (days - 1));
+                return d.toISOString().slice(0, 10);
+            }
+
+            function renderTable(wrap, rows, columns, emptyText) {
+                if (!rows.length) {
+                    wrap.innerHTML = '<div class="empty">' + emptyText + '</div>';
+                    return;
+                }
+                let html = '<table><thead><tr>';
+                for (const c of columns) {
+                    html += '<th' + (c.num ? ' class="num"' : '') + '>' + c.label + '</th>';
+                }
+                html += '</tr></thead><tbody>';
+                for (const r of rows) {
+                    html += '<tr>';
+                    for (const c of columns) {
+                        html += '<td' + (c.num ? ' class="num"' : '') + '>' + c.render(r) + '</td>';
+                    }
+                    html += '</tr>';
+                }
+                html += '</tbody></table>';
+                wrap.innerHTML = html;
+            }
+
+            function escapeHtml(s) {
+                return String(s).replace(/[&<>"']/g, (ch) => ({
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    '"': '&quot;',
+                    "'": '&#39;'
+                }[ch]));
+            }
+
+            function render() {
+                if (!snapshot) return;
+                const cutoff = parseDateCutoff(activeDays);
+                const daily = (snapshot.daily || [])
+                    .filter((r) => !r.date || r.date >= cutoff)
+                    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+                let rev = 0;
+                let imp = 0;
+                let clk = 0;
+                for (const r of daily) {
+                    rev += Number(r.revenue) || 0;
+                    imp += Number(r.impression) || 0;
+                    clk += Number(r.clicks) || 0;
+                }
+
+                const ctr = imp > 0 ? clk / imp : 0;
+                const cpm = imp > 0 ? (rev / imp) * 1000 : 0;
+
+                mRevenue.textContent = fmtMoney(rev);
+                mImpressions.textContent = fmtInt(imp);
+                mClicks.textContent = fmtInt(clk);
+                mCtr.textContent = fmtPct(ctr);
+                mCpm.textContent = fmtMoney(cpm);
+
+                const domains = snapshot.domains || [];
+                domainCount.textContent = domains.length + (domains.length === 1 ? ' domain' : ' domains');
+                renderTable(
+                    domainTableWrap,
+                    domains,
+                    [
+                        { label: 'Domain', render: (r) => escapeHtml(r.title || r.domain || r.id || '—') },
+                        { label: 'Impressions', num: true, render: (r) => fmtInt(r.impression) },
+                        { label: 'Clicks', num: true, render: (r) => fmtInt(r.clicks) },
+                        { label: 'CTR', num: true, render: (r) => fmtPct(r.impression > 0 ? r.clicks / r.impression : 0) },
+                        { label: 'CPM', num: true, render: (r) => fmtMoney(r.cpm) },
+                        { label: 'Revenue', num: true, render: (r) => fmtMoney(r.revenue) }
+                    ],
+                    'No domain stats in snapshot yet.'
+                );
+
+                dayCount.textContent = daily.length + (daily.length === 1 ? ' day' : ' days');
+                renderTable(
+                    dayTableWrap,
+                    daily,
+                    [
+                        { label: 'Date', render: (r) => escapeHtml(r.date || '—') },
+                        { label: 'Impressions', num: true, render: (r) => fmtInt(r.impression) },
+                        { label: 'Clicks', num: true, render: (r) => fmtInt(r.clicks) },
+                        { label: 'CTR', num: true, render: (r) => fmtPct(r.impression > 0 ? r.clicks / r.impression : 0) },
+                        { label: 'CPM', num: true, render: (r) => fmtMoney(r.cpm) },
+                        { label: 'Revenue', num: true, render: (r) => fmtMoney(r.revenue) }
+                    ],
+                    'No daily stats in this date range.'
+                );
+
+                updatedAtEl.textContent = snapshot.updatedAt
+                    ? 'updated ' + new Date(snapshot.updatedAt).toLocaleString()
+                    : 'snapshot loaded';
+            }
+
+            async function loadSnapshot() {
+                try {
+                    const res = await fetch('./stats.json?ts=' + Date.now(), { cache: 'no-store' });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    snapshot = await res.json();
+                    hideNotice();
+                    render();
+                } catch (_) {
+                    updatedAtEl.textContent = 'no stats snapshot yet';
+                    showNotice(
+                        'Waiting for build-time Adsterra data. Add your rotated token as the <code>ADSTERRA_API_KEY</code> GitHub Actions secret and run the deploy workflow to generate <code>stats.json</code> safely without exposing your key.',
+                        true
+                    );
+                }
+            }
+
+            rangeBtns.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    rangeBtns.forEach((b) => b.classList.remove('is-active'));
+                    btn.classList.add('is-active');
+                    activeDays = Number(btn.dataset.range) || 7;
+                    render();
+                });
+            });
+
+            refreshBtn.addEventListener('click', loadSnapshot);
+            loadSnapshot();
+        })();
+    </script>
+</body>
+
+</html>
