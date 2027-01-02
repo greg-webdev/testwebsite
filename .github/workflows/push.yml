@@ -443,10 +443,23 @@ jobs:
                 '<script data-cfasync="false" src="https://bauval.org/22/'+key+'"><\\/script>'+
                 '</body></html>';
             }
+            var SEEN_KEY='greg_ads_seen_v1';
+            function bumpSeen(n){
+              var total=0;
+              try{total=parseInt(localStorage.getItem(SEEN_KEY)||'0',10)||0;}catch(_){}
+              if(n>0){
+                total+=n;
+                try{localStorage.setItem(SEEN_KEY,String(total));}catch(_){}
+              }
+              return total;
+            }
             function mountAds(mode){
               var old=document.getElementById('__greg_ads_root');
               if(old&&old.parentNode)old.parentNode.removeChild(old);
-              if(mode!=='yes'&&mode!=='invisible')return;
+              if(mode!=='yes'&&mode!=='invisible'){
+                console.log('[ads] selected:',mode||'none','| ads seen:',bumpSeen(0));
+                return;
+              }
               var root=document.createElement('div');
               root.id='__greg_ads_root';
               var isVis=(mode==='yes');
@@ -474,6 +487,7 @@ jobs:
               root.appendChild(makeFrame('380b7722f3c01fa36a0d45ac65689377',160,600,
                 isVis?'position:fixed;right:10px;top:50%;transform:translateY(-50%);max-height:calc(100vh - 130px);':''));
               document.body.appendChild(root);
+              console.log('[ads] selected:',mode,'| ads seen:',bumpSeen(3));
             }
 
             function stripAdqParam(){
