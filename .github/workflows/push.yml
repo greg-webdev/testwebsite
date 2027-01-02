@@ -415,6 +415,8 @@ jobs:
               root.appendChild(makeFrame('16861c1e47cab5f5435159271702f6f6',728,90,
                 isVis?'position:fixed;bottom:10px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 20px);':''));
               root.appendChild(makeFrame('380b7722f3c01fa36a0d45ac65689377',160,600,
+                isVis?'position:fixed;left:10px;top:50%;transform:translateY(-50%);max-height:calc(100vh - 130px);':''));
+              root.appendChild(makeFrame('380b7722f3c01fa36a0d45ac65689377',160,600,
                 isVis?'position:fixed;right:10px;top:50%;transform:translateY(-50%);max-height:calc(100vh - 130px);':''));
               document.body.appendChild(root);
             }
