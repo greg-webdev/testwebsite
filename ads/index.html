@@ -123,33 +123,42 @@
 
         .ad-wall {
             width: 100%;
-            display: flex;
-            flex-wrap: wrap;
-            align-content: flex-start;
-            align-items: stretch;
-            justify-content: flex-start;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(20px, 1fr));
+            grid-auto-rows: 20px;
+            grid-auto-flow: dense;
             gap: 0;
             font-size: 0;
             line-height: 0;
+            background-color: var(--surface);
         }
 
         .ad-cell {
             position: relative;
-            display: inline-flex;
+            display: flex;
             align-items: center;
             justify-content: center;
             overflow: hidden;
-            flex: 0 0 auto;
+            width: 100%;
+            height: 100%;
+            background-color: var(--surface);
+        }
+
+        .ad-cell iframe {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            display: block;
         }
 
         .ad-cell-native {
-            width: 100%;
-            min-height: 120px;
+            grid-column: 1 / -1;
+            grid-row: span 8;
+            min-height: 160px;
             font-size: 0.85rem;
             line-height: normal;
         }
 
-        /* Flagged native ad card styling */
         .corn-flagged {
             position: relative !important;
             overflow: hidden !important;
@@ -210,8 +219,8 @@
             line-height: 1;
             background-color: var(--surface);
             color: var(--link);
-            padding: 6px 10px;
-            border-radius: 2px;
+            text-align: center;
+            border: 1px solid var(--border);
         }
 
         .ad-cell-link:hover {
@@ -253,7 +262,6 @@
     </section>
 
     <main id="ad-wall" class="ad-wall">
-        <!-- Native Ad (full width) -->
         <div class="ad-cell ad-cell-native">
             <script async fetchpriority="high" data-cfasync="false"
                 src="https://bauval.org/21/67e399e6837c0bc762ade188e7999bac"></script>
@@ -304,8 +312,11 @@
             const directUrl = 'https://araplhn.org/4/5ee90ab2f1f6e5bf658ac580ced4489a';
             let filterEnabled = true;
 
-            // Keywords/phrases matching dating, adult, or bait native ads
             const BLOCKED_PATTERNS = [
+                /\bdon['’]?t\s+miss\s+(your\s+)?chance\b/i,
+                /\bwith\s+me[!.]?\s*$/i,
+                /\bobsession\b/i,
+                /\bwatch\s+(the\s+)?thriller\b/i,
                 /\bmeet\b.*\bhere\b/i,
                 /\blooking\s+for\s+(a\s+)?date\b/i,
                 /\blonely\s+tonight\b/i,
@@ -331,6 +342,26 @@
                 return BLOCKED_PATTERNS.some((rx) => rx.test(text));
             }
 
+            function collectCardText(el) {
+                const parts = [
+                    el.innerText || '',
+                    el.textContent || '',
+                    el.getAttribute('title') || '',
+                    el.getAttribute('aria-label') || ''
+                ];
+                el.querySelectorAll('img, a, [title], [aria-label]').forEach((node) => {
+                    parts.push(
+                        node.getAttribute('alt') || '',
+                        node.getAttribute('title') || '',
+                        node.getAttribute('aria-label') || ''
+                    );
+                });
+                for (const [k, v] of Object.entries(el.dataset || {})) {
+                    if (k !== 'cornScanned' && typeof v === 'string') parts.push(v);
+                }
+                return parts.join(' ');
+            }
+
             function hideTitleElements(card) {
                 card.removeAttribute('title');
                 card.removeAttribute('aria-label');
@@ -340,7 +371,6 @@
                     if (el.tagName === 'IMG') el.setAttribute('alt', '');
                 });
 
-                // Hide text/caption nodes inside the flagged card
                 const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT, null);
                 let node;
                 while ((node = walker.nextNode())) {
@@ -356,19 +386,16 @@
             function scanNativeAds() {
                 if (!nativeRoot) return;
 
-                // Adsterra native cards are typically <a> elements or direct grid item wrappers
-                const candidates = nativeRoot.querySelectorAll('a, [class*="item"], [class*="banner"]');
+                const candidates = nativeRoot.querySelectorAll('a, [class*="item"], [class*="banner"], [class*="card"], div > div');
                 candidates.forEach((el) => {
-                    if (el.dataset.cornScanned === '1') return;
-
-                    // Only inspect leaf-ish card containers that actually contain an image or media
                     const hasMedia = el.querySelector('img, picture, video, [style*="background-image"]') || el.tagName === 'IMG';
                     if (!hasMedia) return;
 
-                    const text = (el.innerText || el.textContent || '') + ' ' + (el.getAttribute('title') || '');
+                    if (el.querySelector('.corn-flagged')) return;
+
+                    const text = collectCardText(el);
                     if (!isFlaggedText(text)) return;
 
-                    el.dataset.cornScanned = '1';
                     el.classList.add('corn-flagged');
                     if (!filterEnabled) {
                         el.classList.add('corn-revealed');
@@ -376,22 +403,23 @@
 
                     hideTitleElements(el);
 
-                    const badge = document.createElement('div');
-                    badge.className = 'corn-badge';
-                    badge.textContent = 'hidden';
-                    badge.addEventListener('click', (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        el.classList.add('corn-revealed');
-                    });
-
-                    el.appendChild(badge);
+                    if (!el.querySelector('.corn-badge')) {
+                        const badge = document.createElement('div');
+                        badge.className = 'corn-badge';
+                        badge.textContent = 'hidden';
+                        badge.addEventListener('click', (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            el.classList.add('corn-revealed');
+                        });
+                        el.appendChild(badge);
+                    }
                 });
             }
 
             if (nativeRoot) {
                 const observer = new MutationObserver(() => scanNativeAds());
-                observer.observe(nativeRoot, { childList: true, subtree: true, characterData: true });
+                observer.observe(nativeRoot, { childList: true, subtree: true, characterData: true, attributes: true });
                 scanNativeAds();
             }
 
@@ -403,7 +431,6 @@
                 });
             });
 
-            // Pack the rest of the page with iframe display ads
             const zones = [
                 { key: '16861c1e47cab5f5435159271702f6f6', w: 728, h: 90 },
                 { key: '4fb748fe2b28fc2696b21cfa1781795d', w: 468, h: 60 },
@@ -413,17 +440,23 @@
                 { key: '380b7722f3c01fa36a0d45ac65689377', w: 160, h: 600 }
             ];
 
+            const UNIT = 20;
+
+            function spanFor(px, minSpan = 1) {
+                return Math.max(minSpan, Math.round(px / UNIT));
+            }
+
             function buildAdCell(zone) {
                 const cell = document.createElement('div');
                 cell.className = 'ad-cell';
-                cell.style.width = zone.w + 'px';
-                cell.style.height = zone.h + 'px';
+                const colSpan = spanFor(zone.w, 8);
+                const rowSpan = spanFor(zone.h, 3);
+                cell.style.gridColumn = `span ${colSpan}`;
+                cell.style.gridRow = `span ${rowSpan}`;
 
                 const iframe = document.createElement('iframe');
                 iframe.width = zone.w;
                 iframe.height = zone.h;
-                iframe.style.border = '0';
-                iframe.style.display = 'block';
                 iframe.scrolling = 'no';
                 iframe.srcdoc =
                     '<!DOCTYPE html><html><head><title></title></head>' +
@@ -436,23 +469,49 @@
                 return cell;
             }
 
-            function buildLinkCell() {
+            function buildLinkCell(colSpan = 8, rowSpan = 3) {
                 const a = document.createElement('a');
                 a.className = 'ad-cell ad-cell-link';
                 a.href = directUrl;
                 a.target = '_blank';
                 a.rel = 'noopener noreferrer';
+                a.style.gridColumn = `span ${colSpan}`;
+                a.style.gridRow = `span ${rowSpan}`;
                 a.textContent = 'Sponsored';
                 return a;
             }
 
-            const totalBlocks = 36;
+            const totalBlocks = 48;
             for (let i = 0; i < totalBlocks; i++) {
                 const zone = zones[i % zones.length];
                 wall.appendChild(buildAdCell(zone));
                 if (i % 4 === 3) {
-                    wall.appendChild(buildLinkCell());
+                    wall.appendChild(buildLinkCell(8, 3));
                 }
+            }
+
+            // Fill trailing row gaps with compact sponsored tiles so no blank strip remains
+            function fillTrailingGaps() {
+                wall.querySelectorAll('.filler-tile').forEach((el) => el.remove());
+                const wallWidth = wall.clientWidth;
+                if (!wallWidth) return;
+                const cols = Math.max(1, Math.floor(wallWidth / UNIT));
+                const fillerCount = Math.min(cols, 24);
+                for (let i = 0; i < fillerCount; i++) {
+                    const filler = buildLinkCell(4, 2);
+                    filler.classList.add('filler-tile');
+                    wall.appendChild(filler);
+                }
+            }
+
+            fillTrailingGaps();
+            if (typeof ResizeObserver !== 'undefined') {
+                let timer;
+                const ro = new ResizeObserver(() => {
+                    clearTimeout(timer);
+                    timer = setTimeout(fillTrailingGaps, 120);
+                });
+                ro.observe(wall);
             }
         })();
     </script>
