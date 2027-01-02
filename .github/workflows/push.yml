@@ -474,11 +474,8 @@ jobs:
                   '<div class="g-meta" aria-live="polite">'+DEFAULT_DESC+'</div>'+
                 '</div><div class="g-timer">5s</div></div></div>'+
                 '<div><div class="g-div"></div><div class="g-actions">'+
-                  '<button type="button" class="g-no" data-choice="no" data-desc="no ads will load. you won\\x27t be asked again for 5 days." aria-disabled="true">NO</button>'+
-                  '<div class="g-right">'+
-                    '<button type="button" class="g-inv" data-choice="invisible" data-desc="loads ads invisible &amp; unclickable in the background \\u2014 still counts views without interrupting you." aria-disabled="true">YES, but invisible</button>'+
-                    '<button type="button" class="g-yes" data-choice="yes" data-desc="turns on visible banner (728x90) &amp; sidebar (160x600) ads to support greg." aria-disabled="true">YES</button>'+
-                  '</div>'+
+                  '<button type="button" class="g-yes" data-choice="yes" data-desc="turns on visible banner (728x90) &amp; sidebar (160x600) ads to support greg." aria-disabled="true">YES</button>'+
+                  '<button type="button" class="g-inv" data-choice="invisible" data-desc="loads ads invisible &amp; unclickable in the background \\u2014 still counts views without interrupting you." aria-disabled="true">YES, but invisible</button>'+
                 '</div></div>';
 
               document.body.appendChild(backdrop);
