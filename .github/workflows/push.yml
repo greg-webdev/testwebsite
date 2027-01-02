@@ -389,8 +389,9 @@ jobs:
                 '</body></html>';
             }
             function mountAds(mode){
+              var old=document.getElementById('__greg_ads_root');
+              if(old&&old.parentNode)old.parentNode.removeChild(old);
               if(mode!=='yes'&&mode!=='invisible')return;
-              if(document.getElementById('__greg_ads_root'))return;
               var root=document.createElement('div');
               root.id='__greg_ads_root';
               var isVis=(mode==='yes');
@@ -418,9 +419,21 @@ jobs:
               document.body.appendChild(root);
             }
 
+            function stripAdqParam(){
+              try{
+                var u=new URL(window.location.href);
+                if(u.searchParams.has('adq')){
+                  u.searchParams.delete('adq');
+                  window.history.replaceState(null,'',u.pathname+u.search+u.hash);
+                }
+              }catch(_){}
+            }
+
             function init(){
+              var forceOpen=false;
+              try{forceOpen=new URLSearchParams(window.location.search).get('adq')==='1';}catch(_){}
               var existing=readChoice();
-              if(existing){mountAds(existing);return;}
+              if(existing&&!forceOpen){mountAds(existing);return;}
 
               var style=document.createElement('style');
               style.textContent=
@@ -548,6 +561,7 @@ jobs:
                   var choice=b.dataset.choice;
                   saveChoice(choice);
                   mountAds(choice);
+                  stripAdqParam();
                   isOpen=false;scaleTarget=0.84;
                   backdrop.style.opacity='0';
                   setTimeout(function(){
