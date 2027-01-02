@@ -23,6 +23,7 @@
             --alert-bg: #241919;
             --alert-border: #7a3333;
             --alert-text: #d9a3a3;
+            --mask-bg: rgba(26, 26, 26, 0.72);
         }
 
         body.light-mode {
@@ -36,6 +37,7 @@
             --alert-bg: #f5e6e6;
             --alert-border: #a34d4d;
             --alert-text: #5e2222;
+            --mask-bg: rgba(242, 242, 242, 0.78);
         }
 
         html,
@@ -132,6 +134,7 @@
         }
 
         .ad-cell {
+            position: relative;
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -144,6 +147,62 @@
             min-height: 120px;
             font-size: 0.85rem;
             line-height: normal;
+        }
+
+        /* Flagged native ad card styling */
+        .corn-flagged {
+            position: relative !important;
+            overflow: hidden !important;
+        }
+
+        .corn-flagged img,
+        .corn-flagged picture,
+        .corn-flagged video,
+        .corn-flagged [style*="background-image"] {
+            filter: blur(26px) brightness(0.35) !important;
+            transform: scale(1.15);
+            transition: filter 0.2s ease;
+        }
+
+        .corn-flagged.corn-revealed img,
+        .corn-flagged.corn-revealed picture,
+        .corn-flagged.corn-revealed video,
+        .corn-flagged.corn-revealed [style*="background-image"] {
+            filter: none !important;
+            transform: none;
+        }
+
+        .corn-title-hidden {
+            visibility: hidden !important;
+            opacity: 0 !important;
+        }
+
+        .corn-flagged.corn-revealed .corn-title-hidden {
+            visibility: visible !important;
+            opacity: 1 !important;
+        }
+
+        .corn-badge {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(20, 20, 20, 0.45);
+            color: var(--text-muted);
+            font-size: 0.7rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            cursor: pointer;
+            z-index: 5;
+        }
+
+        .corn-flagged.corn-revealed .corn-badge {
+            display: none;
+        }
+
+        .corn-badge:hover {
+            color: var(--text);
         }
 
         .ad-cell-link {
@@ -178,6 +237,7 @@
     <header>
         <h1>Ads</h1>
         <div class="header-controls">
+            <button id="shield-toggle-btn" class="text-btn" type="button">filter: on</button>
             <button id="theme-btn" class="text-btn" type="button">light mode</button>
             <a href="../">&larr; Back</a>
         </div>
@@ -239,8 +299,111 @@
 
         (function () {
             const wall = document.getElementById('ad-wall');
+            const shieldToggleBtn = document.getElementById('shield-toggle-btn');
+            const nativeRoot = document.getElementById('container-67e399e6837c0bc762ade188e7999bac');
             const directUrl = 'https://araplhn.org/4/5ee90ab2f1f6e5bf658ac580ced4489a';
+            let filterEnabled = true;
 
+            // Keywords/phrases matching dating, adult, or bait native ads
+            const BLOCKED_PATTERNS = [
+                /\bmeet\b.*\bhere\b/i,
+                /\blooking\s+for\s+(a\s+)?date\b/i,
+                /\blonely\s+tonight\b/i,
+                /\btext\s+her\b/i,
+                /\bchat\s+with\b/i,
+                /\brussian\s+girls\b/i,
+                /\bhot\s+girls\b/i,
+                /\bsingles?\s+(near|in|tonight)\b/i,
+                /\bhookup\b/i,
+                /\bdating\b/i,
+                /\b18\+\b/i,
+                /\bnsfw\b/i,
+                /\badult\b/i,
+                /\bsexy\b/i,
+                /\bnude\b/i,
+                /\bporn\b/i,
+                /\bxxx\b/i,
+                /[\u{1F48B}\u{1F525}\u{1F608}\u{1F346}\u{1F351}\u{1F4A6}]/u
+            ];
+
+            function isFlaggedText(text) {
+                if (!text) return false;
+                return BLOCKED_PATTERNS.some((rx) => rx.test(text));
+            }
+
+            function hideTitleElements(card) {
+                card.removeAttribute('title');
+                card.removeAttribute('aria-label');
+                card.querySelectorAll('[title], [aria-label], img[alt]').forEach((el) => {
+                    el.removeAttribute('title');
+                    el.removeAttribute('aria-label');
+                    if (el.tagName === 'IMG') el.setAttribute('alt', '');
+                });
+
+                // Hide text/caption nodes inside the flagged card
+                const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT, null);
+                let node;
+                while ((node = walker.nextNode())) {
+                    if (node.textContent.trim().length > 0) {
+                        const parent = node.parentElement;
+                        if (parent && !parent.classList.contains('corn-badge')) {
+                            parent.classList.add('corn-title-hidden');
+                        }
+                    }
+                }
+            }
+
+            function scanNativeAds() {
+                if (!nativeRoot) return;
+
+                // Adsterra native cards are typically <a> elements or direct grid item wrappers
+                const candidates = nativeRoot.querySelectorAll('a, [class*="item"], [class*="banner"]');
+                candidates.forEach((el) => {
+                    if (el.dataset.cornScanned === '1') return;
+
+                    // Only inspect leaf-ish card containers that actually contain an image or media
+                    const hasMedia = el.querySelector('img, picture, video, [style*="background-image"]') || el.tagName === 'IMG';
+                    if (!hasMedia) return;
+
+                    const text = (el.innerText || el.textContent || '') + ' ' + (el.getAttribute('title') || '');
+                    if (!isFlaggedText(text)) return;
+
+                    el.dataset.cornScanned = '1';
+                    el.classList.add('corn-flagged');
+                    if (!filterEnabled) {
+                        el.classList.add('corn-revealed');
+                    }
+
+                    hideTitleElements(el);
+
+                    const badge = document.createElement('div');
+                    badge.className = 'corn-badge';
+                    badge.textContent = 'hidden';
+                    badge.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        el.classList.add('corn-revealed');
+                    });
+
+                    el.appendChild(badge);
+                });
+            }
+
+            if (nativeRoot) {
+                const observer = new MutationObserver(() => scanNativeAds());
+                observer.observe(nativeRoot, { childList: true, subtree: true, characterData: true });
+                scanNativeAds();
+            }
+
+            shieldToggleBtn.addEventListener('click', () => {
+                filterEnabled = !filterEnabled;
+                shieldToggleBtn.textContent = filterEnabled ? 'filter: on' : 'filter: off';
+                document.querySelectorAll('.corn-flagged').forEach((card) => {
+                    card.classList.toggle('corn-revealed', !filterEnabled);
+                });
+            });
+
+            // Pack the rest of the page with iframe display ads
             const zones = [
                 { key: '16861c1e47cab5f5435159271702f6f6', w: 728, h: 90 },
                 { key: '4fb748fe2b28fc2696b21cfa1781795d', w: 468, h: 60 },
@@ -263,7 +426,8 @@
                 iframe.style.display = 'block';
                 iframe.scrolling = 'no';
                 iframe.srcdoc =
-                    '<!DOCTYPE html><html><body style="margin:0;padding:0;overflow:hidden;">' +
+                    '<!DOCTYPE html><html><head><title></title></head>' +
+                    '<body style="margin:0;padding:0;overflow:hidden;">' +
                     '<script>atOptions={key:"' + zone.key + '",format:"iframe",height:' + zone.h + ',width:' + zone.w + ',params:{}};<\/script>' +
                     '<script data-cfasync="false" src="https://bauval.org/22/' + zone.key + '"><\/script>' +
                     '</body></html>';
@@ -282,7 +446,6 @@
                 return a;
             }
 
-            // Pack the page with ads in all sizes (isolated per iframe so atOptions never collides)
             const totalBlocks = 36;
             for (let i = 0; i < totalBlocks; i++) {
                 const zone = zones[i % zones.length];
